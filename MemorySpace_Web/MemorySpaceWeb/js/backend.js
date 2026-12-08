@@ -1,0 +1,142 @@
+// Talks to the shared Supabase database (same tables the Unreal app uses later).
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { CONFIG } from './config.js';
+
+export const supabase = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
+const PHOTO_BUCKET = 'memory-images';
+
+export function isConfigured() {
+  return !CONFIG.supabaseUrl.includes('YOUR-PROJECT') && !CONFIG.supabaseKey.startsWith('YOUR-');
+}
+
+/** The single statue row: where it's mounted, which way it faces, hint, indoor, mounted on/off. */
+export async function fetchStatue() {
+  const { data, error } = await supabase.from('statue').select('*').eq('id', 1).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+/** Approved memories, in arrival order (slot_index never changes, so positions on the monument are permanent). */
+export async function fetchMemories() {
+  const { data, error } = await supabase
+    .from('memories')
+    .select('id, slot_index, format, title, body, author_name, image_path, source_file_name, created_at')
+    .eq('status', 'approved')
+    .order('slot_index', { ascending: true });
+  if (error) throw error;
+  return data ?? [];
+}
+
+// ---------------------------------------------------------------------------
+// Photos
+// ---------------------------------------------------------------------------
+
+/**
+ * Shrinks a photo to at most CONFIG.photos.maxSidePx and re-saves it as JPEG.
+ * Re-saving also strips hidden data such as the GPS location phones embed in photos.
+ */
+export async function preparePhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+    await img.decode();
+    const max = CONFIG.photos.maxSidePx;
+    const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', CONFIG.photos.jpegQuality));
+    if (!blob) throw new Error('Couldn’t prepare that photo. Try a different one.');
+    return blob;
+  } catch (err) {
+    throw new Error(err?.message?.includes('prepare') ? err.message : 'That file doesn’t look like a photo this browser can read. Try a JPEG or PNG.');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function uploadPhoto(blob) {
+  const path = `img/${crypto.randomUUID()}.jpg`;
+  const { error } = await supabase.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+  if (error) throw error;
+  return path;
+}
+
+const photoUrlCache = new Map();
+/** Photos are private; approved ones get a temporary link (and the owner can see all of them). */
+export async function photoUrl(path) {
+  if (!path) return null;
+  if (photoUrlCache.has(path)) return photoUrlCache.get(path);
+  const { data, error } = await supabase.storage.from(PHOTO_BUCKET).createSignedUrl(path, 60 * 60);
+  if (error) return null;
+  photoUrlCache.set(path, data.signedUrl);
+  return data.signedUrl;
+}
+
+// ---------------------------------------------------------------------------
+// Visitors: add and report
+// ---------------------------------------------------------------------------
+
+/**
+ * Sends a memory. Returns 'approved' (it's on the monument now) or 'pending' (waiting for the owner).
+ * format: 'typed' | 'document'
+ */
+export async function addMemory({ format, title, body, authorName = '', photoBlob = null, sourceFileName = null }) {
+  const imagePath = photoBlob ? await uploadPhoto(photoBlob) : null;
+  const { data, error } = await supabase.rpc('add_memory', {
+    p_format: format,
+    p_title: (title || '').trim(),
+    p_body: (body || '').trim(),
+    p_author_name: (authorName || '').trim() || null,
+    p_image_path: imagePath,
+    p_source_file_name: sourceFileName,
+  });
+  if (error) throw error;
+  return data;
+}
+
+const REPORTED_KEY = 'memoryspace.reported';
+export function hasReported(id) {
+  try { return JSON.parse(localStorage.getItem(REPORTED_KEY) || '[]').includes(id); } catch { return false; }
+}
+
+/** Returns 'approved' (still visible), 'pending' (now hidden for review) or 'ignored'. */
+export async function reportMemory(id, reason = null) {
+  const { data, error } = await supabase.rpc('report_memory', { p_memory_id: id, p_reason: reason });
+  if (error) throw error;
+  try {
+    const list = JSON.parse(localStorage.getItem(REPORTED_KEY) || '[]');
+    if (!list.includes(id)) localStorage.setItem(REPORTED_KEY, JSON.stringify([...list, id].slice(-500)));
+  } catch { /* private browsing: fine */ }
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Owner
+// ---------------------------------------------------------------------------
+
+export async function approveMemory(id) {
+  const { error } = await supabase.rpc('approve_memory', { p_memory_id: id });
+  if (error) throw error;
+}
+
+/** Deletes the memory and its photo permanently, and adds a strike to the address that posted it. */
+export async function rejectMemory(memory) {
+  if (memory.image_path) {
+    await supabase.storage.from(PHOTO_BUCKET).remove([memory.image_path]);
+  }
+  const { error } = await supabase.rpc('reject_memory', { p_memory_id: memory.id });
+  if (error) throw error;
+}
+
+export function friendlyError(err) {
+  const msg = (err && (err.message || err.error_description)) || String(err);
+  const coded = msg.match(/^(BLOCKED|RATE|TOO_LONG):\s*(.*)$/);
+  if (coded) return coded[2];
+  if (/Failed to fetch|NetworkError|network/i.test(msg)) return 'No connection. Check your internet and try again.';
+  if (/row-level security|permission|not allowed|Only the owner|401|403/i.test(msg)) return 'Not allowed. (Owner actions need you to sign in.)';
+  return msg;
+}

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Add a memory · Memory Space</title>
+  <link rel="stylesheet" href="css/style.css">
+  <!-- Reads text out of .docx files in the browser -->
+  <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" defer></script>
+</head>
+<body>
+  <main class="page" id="form-page">
+    <p class="brand">Memory Space</p>
+    <h1>Leave a memory</h1>
+    <p class="muted">It will grow on the monument for everyone who visits.</p>
+
+    <div class="tabs" role="tablist" style="grid-template-columns: repeat(2, 1fr)">
+      <button class="tab" role="tab" aria-selected="true" data-tab="typed"><span class="icon">✍️</span>Write it</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="document"><span class="icon">📄</span>From a document</button>
+    </div>
+
+    <label for="title">Title (optional)</label>
+    <input type="text" id="title" maxlength="120" placeholder="e.g. Summer of '98">
+
+    <!-- Write -->
+    <section class="panel" id="panel-typed">
+      <label for="typed-body">Your memory</label>
+      <textarea id="typed-body" maxlength="2000" placeholder="Write it here..."></textarea>
+      <div class="counter" id="typed-counter">0 / 2,000</div>
+      <button id="dictate" class="block" type="button" hidden>🎤 Speak and it types for you</button>
+    </section>
+
+    <!-- Document -->
+    <section class="panel" id="panel-document" hidden>
+      <div class="card">
+        <label for="doc-file" style="margin-top:0">Pick a document (.txt, .md, .docx, .pdf)</label>
+        <input type="file" id="doc-file" accept=".txt,.md,.text,.docx,.pdf,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+        <p class="small muted">Its text appears below for you to check. Or paste text straight in.</p>
+      </div>
+      <label for="doc-body">Text from your document</label>
+      <textarea id="doc-body" maxlength="2000" placeholder="Paste or pick a document..."></textarea>
+      <div class="counter" id="doc-counter">0 / 2,000</div>
+    </section>
+
+    <label>Add a photo (optional)</label>
+    <div class="photo-picker">
+      <img id="photo-preview" class="photo-preview" alt="" hidden>
+      <div style="flex:1">
+        <input type="file" id="photo-file" accept="image/*">
+        <button id="photo-remove" type="button" hidden style="margin-top:8px">Remove photo</button>
+      </div>
+    </div>
+    <p class="small muted">Memories with a photo appear after the owner approves them. Only share photos you took, and don't include people who haven't agreed.</p>
+
+    <label for="author">Username (optional, made-up is fine)</label>
+    <input type="text" id="author" maxlength="40" placeholder="Leave blank to post as Anonymous" autocomplete="off">
+
+    <label class="check" style="margin-top:16px"><input type="checkbox" id="consent"> I understand my memory will be public at the monument.</label>
+    <p class="small muted">Memories are checked for harmful words, links and personal details; some wait for the owner's approval. To stop abuse, a scrambled code of your network connection is kept (not your name or location).</p>
+
+    <div id="status" class="status" hidden></div>
+    <button id="submit" class="primary block" type="button" style="margin-top:16px">Add to the monument</button>
+    <p class="small muted" style="text-align:center"><a href="view.html">See the monument</a></p>
+  </main>
+
+  <main class="page" id="done-page" hidden>
+    <p class="brand">Memory Space</p>
+    <h1 id="done-title">Your memory is on the monument.</h1>
+    <p class="muted" id="done-text">Thank you for sharing it.</p>
+    <a class="button primary block" href="view.html" id="done-view">See it on the monument</a>
+    <p></p>
+    <button class="block" id="add-another" type="button">Add another memory</button>
+  </main>
+
+  <script type="module" src="js/add.js"></script>
+</body>
+</html>

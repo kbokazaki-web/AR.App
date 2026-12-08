@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>Owner · Memory Space</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body>
+  <main class="page">
+    <p class="brand">Memory Space · Owner</p>
+
+    <!-- Sign in -->
+    <section id="signin">
+      <h1>Owner sign-in</h1>
+      <p class="muted">Only the owner account can mount, move or unmount the monument.</p>
+      <label for="email">Email</label>
+      <input type="email" id="email" autocomplete="username">
+      <label for="password">Password</label>
+      <input type="password" id="password" autocomplete="current-password">
+      <div id="signin-status" class="status error" hidden></div>
+      <button class="primary block" id="signin-button" type="button" style="margin-top:16px">Sign in</button>
+    </section>
+
+    <!-- Owner tools -->
+    <section id="tools" hidden>
+      <div class="row" style="align-items:center">
+        <h1 style="margin:0">Your monument</h1>
+        <button id="signout" type="button" style="flex:0">Sign out</button>
+      </div>
+      <p class="muted" id="mount-state"></p>
+
+      <div class="card">
+        <h2>Where it stands</h2>
+        <p class="small muted">Drag the pin to the exact spot. Satellite view helps. Or stand there and use your current location.</p>
+        <div id="map"></div>
+        <div class="row">
+          <button id="use-location" type="button">📍 Use my current location</button>
+        </div>
+        <p class="small muted" id="coords"></p>
+
+        <label for="heading">Which way it faces: <strong id="heading-value">0°</strong> <span id="heading-name"></span></label>
+        <input type="range" id="heading" min="0" max="359" step="1" value="0">
+
+        <label for="hint">Location hint for visitors</label>
+        <input type="text" id="hint" maxlength="140" placeholder="e.g. Centre of the courtyard, facing the café">
+
+        <label class="check" style="margin-top:14px"><input type="checkbox" id="indoor"> It's indoors (visitors are told the position is approximate)</label>
+
+        <div id="save-status" class="status" hidden></div>
+        <div class="row" style="margin-top:14px">
+          <button class="primary" id="save" type="button">Mount it here</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="danger" id="unmount" type="button">Unmount (hide everywhere)</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Waiting for review <span class="badge" id="pending-count">0</span></h2>
+        <p class="small muted">Photos, flagged words, repeat-strike addresses and reported memories wait here. Approve to put it on the monument; Reject deletes it permanently and adds a strike to the address that posted it.</p>
+        <div id="pending-list"></div>
+      </div>
+
+      <div class="card">
+        <h2>On the monument</h2>
+        <p class="small muted">Reject anything that shouldn't be there. Numbers show how many reports it has (3 hides it automatically).</p>
+        <div id="approved-list"></div>
+      </div>
+
+      <div class="card">
+        <h2>Addresses with strikes</h2>
+        <p class="small muted">Scrambled codes, not real addresses. 2 strikes: everything from it waits for review. 4 strikes: it can't post. Many people can share one address on mobile networks or public Wi-Fi, so forgive if in doubt.</p>
+        <div id="address-list"></div>
+      </div>
+
+      <div class="card">
+        <h2>Banned words</h2>
+        <p class="small muted">One word or phrase per line. Matching memories wait for your review instead of appearing straight away. Links, emails and phone numbers are always held.</p>
+        <textarea id="banned-words" style="min-height:160px"></textarea>
+        <div id="words-status" class="status" hidden></div>
+        <button id="save-words" type="button" class="block" style="margin-top:10px">Save word list</button>
+      </div>
+
+      <p class="small muted"><a href="view.html">Open the viewer</a> · <a href="add.html">Add page (QR target)</a></p>
+    </section>
+  </main>
+
+  <script type="module" src="js/owner.js"></script>
+</body>
+</html>
