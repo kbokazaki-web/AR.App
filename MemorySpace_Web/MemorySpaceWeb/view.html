@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>See the monument · Memory Space</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="ar-page">
+  <video id="camera-feed" playsinline muted autoplay></video>
+  <canvas id="scene"></canvas>
+
+  <div class="hud hud-top">
+    <div class="banner" id="banner">
+      <strong id="banner-title">Getting ready...</strong>
+      <span class="small muted" id="banner-text"></span>
+    </div>
+  </div>
+
+  <div class="arrow" id="arrow" hidden>➤</div>
+
+  <div class="hud hud-bottom">
+    <button class="pill" id="list-button" type="button">Memories <span id="memory-count"></span></button>
+    <a class="button primary" href="add.html">Add a memory</a>
+  </div>
+
+  <div class="start" id="start">
+    <div class="page">
+      <p class="brand">Memory Space</p>
+      <h1>See the monument</h1>
+      <p class="muted">Go to the monument's location outdoors, then tap Start. Hold your phone upright and look around. Tap any glowing orb to read a memory.</p>
+      <p class="small muted">The page will ask for your camera, location and motion sensors. Nothing is recorded or shared.</p>
+      <div id="start-status" class="status error" hidden></div>
+      <button class="primary block" id="start-button" type="button">Start</button>
+      <p></p>
+      <button class="block" id="demo-button" type="button">Preview without being there</button>
+    </div>
+  </div>
+
+  <script type="module" src="js/view.js"></script>
+</body>
+</html>
