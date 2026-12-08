@@ -1,19 +1,58 @@
-AR.App/
-├── index.html
-├── add.html
-├── view.html
-├── owner.html
-├── README.md
-├── css/
-│   └── style.css
-├── js/
-│   ├── config.js
-│   ├── backend.js
-│   ├── geo.js
-│   ├── orientation.js
-│   ├── reader.js
-│   ├── add.js
-│   ├── view.js
-│   └── owner.js
-└── assets/
-    └── PUT_YOUR_FILES_HERE.txt   (later: monument.glb, sound)
+// ---------------------------------------------------------------------------
+// Memory Space: settings. This is the only file you normally need to edit.
+// ---------------------------------------------------------------------------
+
+export const CONFIG = {
+  // Supabase > Project Settings > API. The publishable (or legacy anon) key is safe in a website;
+  // the database rules decide what it can do. NEVER put the secret / service_role key here.
+  supabaseUrl: 'https://YOUR-PROJECT.supabase.co',
+  supabaseKey: 'YOUR-PUBLISHABLE-KEY',
+
+  // Your monument, exported from Unreal with the glTF exporter (.glb, in metres).
+  // If the file is missing, a placeholder sculpture is shown so you can test everything else.
+  model: {
+    url: 'assets/monument.glb',
+    // If the monument faces the wrong way after you set its direction on the owner page, adjust this once.
+    headingOffsetDeg: 0,
+    scale: 1,
+  },
+
+  // Ambient sound exported from Unreal (.mp3 or .m4a). Leave url empty for no sound.
+  // It's positional: louder near the monument.
+  sound: {
+    url: '',             // e.g. 'assets/monument-sound.mp3'
+    volume: 0.8,
+    refDistanceM: 6,     // full volume within about this distance
+    loop: true,
+  },
+
+  view: {
+    showWithinM: 150,        // further than this: show distance + direction instead of the monument
+    cameraHeightM: 1.5,      // how high a phone is held above the ground
+    fovDeg: 63,              // match the phone camera; adjust if the monument seems to slide as you turn
+    approxAccuracyM: 15,     // GPS worse than this: show "position is approximate"
+    refreshSeconds: 20,      // how often new memories and statue moves are fetched
+    compassOffsetDeg: 0,     // calibration if north seems off on all phones
+  },
+
+  memories: {
+    nodeRadiusM: 0.12,       // size of each memory orb
+    helixStartM: 0.6,        // first ring height (used when the model has no Memory_0.. empties)
+    ringSpacingM: 0.4,
+    perRing: 10,
+    // Orb colours. Memories with a photo use the photo colour.
+    colors: { typed: '#ffd36b', document: '#c8a7ff', photo: '#7fd1ff' },
+  },
+
+  photos: {
+    maxSidePx: 2048,     // photos are shrunk before upload (also strips hidden location data)
+    jpegQuality: 0.85,
+  },
+
+  // These match the database rules in backend/supabase_setup.sql; change both together.
+  limits: {
+    maxBodyChars: 2000,
+    maxTitleChars: 120,
+    maxNameChars: 40,
+  },
+};
