@@ -1,6 +1,6 @@
 // "Your memories" page: optional visitor accounts.
 import {
-  isConfigured, friendlyError, currentUser, myRole, changePassword,
+  isConfigured, friendlyError, currentUser, myRole, changePassword, signOut,
   fetchMyMemories, editMyMemory, deleteMyMemory, deleteMyAccount, photoUrl, fetchEmotions,
 } from './backend.js';
 import { openReader, formatDate, el, emotionTag } from './reader.js';
@@ -15,6 +15,8 @@ function status(id, text, kind = '') {
   s.className = `status ${kind}`;
   s.hidden = !text;
 }
+
+$('signout').addEventListener('click', async () => { await signOut(); render(); });
 
 // ---------------------------------------------------------------------------
 // Your memories

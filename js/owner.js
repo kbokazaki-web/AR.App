@@ -1,6 +1,6 @@
 // Team page. Owners: mount / move / unmount the monument, moderate, manage the team.
 // Moderators: moderate only. Signed-in accounts that aren't on the team can join with an invite code.
-import { supabase, fetchStatue, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl, myRole, currentUser, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset } from './backend.js';
+import { supabase, fetchStatue, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset } from './backend.js';
 import { compassText, moveByMeters } from './geo.js';
 import { openReader, closeReader, formatDate, el, emotionTag } from './reader.js';
 
@@ -32,6 +32,11 @@ async function showForSession() {
   if (user && !role) $('join-who').textContent = `Signed in as ${user.email}.`;
   if (role) await loadTools(user);
 }
+
+document.querySelectorAll('.signout').forEach((b) => b.addEventListener('click', async () => {
+  await signOut();
+  location.reload();
+}));
 
 $('join-button').addEventListener('click', async () => {
   status('join-status', '');

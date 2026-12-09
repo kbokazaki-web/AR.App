@@ -9,7 +9,7 @@
 </head>
 <body>
   <main class="page">
-    <header id="site-nav"></header>
+    <p class="brand"><a href="index.html" style="color:inherit;text-decoration:none">Memory Space</a></p>
 
     <!-- Signed out -->
     <section id="signed-out" hidden>
@@ -24,7 +24,10 @@
 
     <!-- Signed in -->
     <section id="signed-in" hidden>
-      <h1>Your memories</h1>
+      <div class="row" style="align-items:center">
+        <h1 style="margin:0">Your memories</h1>
+        <button id="signout" type="button" style="flex:0">Sign out</button>
+      </div>
       <p class="muted small" id="who"></p>
       <p class="small" id="team-link" hidden><a href="owner.html">Open the team page →</a></p>
 
@@ -58,7 +61,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/nav.js"></script>
   <script type="module" src="js/account.js"></script>
 </body>
 </html>

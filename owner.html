@@ -11,7 +11,7 @@
 </head>
 <body>
   <main class="page">
-    <header id="site-nav"></header>
+    <p class="brand">Memory Space · Team</p>
 
     <!-- Not signed in -->
     <section id="signin" hidden>
@@ -31,13 +31,19 @@
       <label for="invite-code">Invite code</label>
       <input type="text" id="invite-code" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
       <div id="join-status" class="status" hidden></div>
-      <button class="primary block" id="join-button" type="button" style="margin-top:16px">Join the team</button>
-      <p class="small muted">Wrong account? Use the menu at the top right to sign out.</p>
+      <div class="row" style="margin-top:16px">
+        <button class="primary" id="join-button" type="button">Join the team</button>
+        <button class="signout" type="button">Sign out</button>
+      </div>
+      <p class="small muted"><a href="account.html">Your memories</a></p>
     </section>
 
     <!-- Team tools -->
     <section id="tools" hidden>
-      <h1>Your monument</h1>
+      <div class="row" style="align-items:center">
+        <h1 style="margin:0">Your monument</h1>
+        <button class="signout" type="button" style="flex:0">Sign out</button>
+      </div>
       <p class="small muted" id="role-line"></p>
       <p class="muted" id="mount-state"></p>
 
@@ -153,7 +159,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/nav.js"></script>
   <script type="module" src="js/owner.js"></script>
 </body>
 </html>

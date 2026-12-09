@@ -145,25 +145,6 @@ input[type=range] { width: 100%; }
 input[type=file] { max-width: 100%; color: var(--muted); }
 @media (max-width: 380px) { .emotions { grid-template-columns: repeat(2, 1fr); } }
 
-/* Site navigation (js/nav.js) */
-.site-nav { display: flex; align-items: center; gap: 10px; margin: 0 0 22px; flex-wrap: wrap; }
-.site-nav .brand { margin: 0; text-decoration: none; flex: 1; }
-.site-nav .nav-links { display: flex; gap: 4px; flex-wrap: wrap; order: 3; width: 100%; }
-.site-nav .nav-links a { color: var(--muted); text-decoration: none; font-size: .9rem; font-weight: 600; padding: 8px 12px; border-radius: 999px; border: 1px solid transparent; }
-.site-nav .nav-links a:hover { color: var(--text); }
-.site-nav .nav-links a[aria-current=page] { color: var(--text); background: var(--panel-2); border-color: var(--line); }
-.site-nav .nav-signin { min-height: 40px; padding: 8px 16px; font-size: .9rem; }
-.account-menu { position: relative; }
-.account-menu summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 12px 6px 6px;
-  border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); font-weight: 600; font-size: .9rem; }
-.account-menu summary::-webkit-details-marker { display: none; }
-.account-menu .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: .85rem; }
-.account-menu .menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 230px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px; z-index: 60; box-shadow: 0 12px 30px rgba(0,0,0,.4); }
-.account-menu .menu p { margin: 6px 10px 8px; font-size: .82rem; color: var(--muted); overflow-wrap: anywhere; }
-.account-menu .menu a, .account-menu .menu button { display: flex; width: 100%; justify-content: flex-start; min-height: 40px; padding: 8px 10px; border-radius: 10px; background: none; color: var(--text); text-decoration: none; font-weight: 600; font-size: .92rem; }
-.account-menu .menu a:hover, .account-menu .menu button:hover { background: var(--panel-2); }
-.role-badge { font-size: .7rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
-.start .site-nav .nav-links { display: none; }
 /* Sign-in page */
 .signin-choice { display: grid; gap: 10px; margin: 18px 0; }
 .link-button { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); font-weight: 600; text-decoration: underline; cursor: pointer; font-size: .9rem; }
