@@ -19,6 +19,7 @@
   <canvas id="scene"></canvas>
 
   <div class="hud hud-top">
+    <p class="brand hud-brand"><a href="index.html">Memory Space</a></p>
     <div class="banner" id="banner">
       <strong id="banner-title">Getting ready...</strong>
       <span class="small muted" id="banner-text"></span>
@@ -30,11 +31,15 @@
   <div class="hud hud-bottom">
     <button class="pill" id="list-button" type="button">Memories <span id="memory-count"></span></button>
     <a class="button primary" href="add.html">Add a memory</a>
+    <button class="pill icon-button" id="fullscreen-button" type="button" aria-label="Full screen" title="Full screen">⛶</button>
   </div>
+
+  <!-- Full screen: only the camera view (or the monument in preview). This button brings everything back. -->
+  <button class="exit-fullscreen" id="exit-fullscreen" type="button" aria-label="Exit full screen" title="Exit full screen" hidden>✕</button>
 
   <div class="start" id="start">
     <div class="page">
-      <p class="brand">Memory Space</p>
+      <p class="brand"><a href="index.html">Memory Space</a></p>
       <h1>See the monument</h1>
       <p class="muted">Go to the monument's location outdoors, then tap Start. Hold your phone upright and look around. Tap any glowing orb to read a memory.</p>
       <p class="small muted">The page will ask for your camera, location and motion sensors. Nothing is recorded or shared.</p>

@@ -533,6 +533,27 @@ $('demo-button').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Full screen: hide the title, banner and buttons so only the camera view
+// (or the monument in preview) shows. Also asks the browser for real full
+// screen where it allows it (not on iPhone, where the page just hides its UI).
+// ---------------------------------------------------------------------------
+function setFullscreen(on) {
+  document.body.classList.toggle('fullscreen', on);
+  $('exit-fullscreen').hidden = !on;
+  const el = document.documentElement;
+  try {
+    if (on && !document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => {});
+    if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  } catch { /* not supported: hiding the UI is enough */ }
+}
+$('fullscreen-button').addEventListener('click', () => setFullscreen(true));
+$('exit-fullscreen').addEventListener('click', () => setFullscreen(false));
+// Leaving the browser's full screen (Esc, back gesture) brings the UI back too.
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && document.body.classList.contains('fullscreen')) setFullscreen(false);
+});
+
+// ---------------------------------------------------------------------------
 // Loop
 // ---------------------------------------------------------------------------
 const clock = new THREE.Clock();
