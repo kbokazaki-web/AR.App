@@ -5,8 +5,8 @@
 export const CONFIG = {
   // Supabase > Project Settings > API. The publishable (or legacy anon) key is safe in a website;
   // the database rules decide what it can do. NEVER put the secret / service_role key here.
-  supabaseUrl: 'https://YOUR-PROJECT.supabase.co',
-  supabaseKey: 'YOUR-PUBLISHABLE-KEY',
+  supabaseUrl: 'https://obzwhzpdfjauzptcnplw.supabase.co',
+  supabaseKey: 'sb_publishable_tkVSrRHyEcPQeZVmkGYTTQ_Sc9sdUjf',
 
   // Your monument, exported from Unreal with the glTF exporter (.glb, in metres).
   // If the file is missing, a placeholder sculpture is shown so you can test everything else.
