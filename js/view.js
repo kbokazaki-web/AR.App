@@ -8,7 +8,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 import { CONFIG } from './config.js';
-import { fetchStatue, fetchMemories, isConfigured, reportMemory, fetchEmotions, emotionInfo, fetchSiteAssets } from './backend.js';
+import { fetchStatue, fetchMemories, isConfigured, reportMemory, fetchEmotions, emotionInfo, fetchSiteAssets, myRole } from './backend.js';
 import { offsetMeters, distanceMeters, bearingDegrees, compassText, formatDistance } from './geo.js';
 import { OrientationCamera } from './orientation.js';
 import { openReader, closeReader, formatDate, emotionTag } from './reader.js';
@@ -26,7 +26,8 @@ const state = {
   user: null,            // { lat, lon, accuracy }
   gpsError: null,
   started: false,
-  emotionKey: '',        // colours last used for the memory objects (to notice team changes)
+  emotionKey: '',
+  isTeam: false,         // signed in as an owner or moderator (can preview while unmounted)        // colours last used for the memory objects (to notice team changes)
 };
 
 // ---------------------------------------------------------------------------
@@ -427,9 +428,11 @@ function updateGuidance(orientation) {
   arrow.hidden = true;
 
   if (state.demo) {
-    monument.visible = !(s && !s.mounted);
+    const unmounted = Boolean(s && !s.mounted);
+    monument.visible = !unmounted || state.isTeam;   // the team can preview it before mounting
     if (!isConfigured()) return setBanner('Preview (not connected)', 'Add your Supabase URL and key in js/config.js to see real memories.');
-    if (s && !s.mounted) return setBanner('The monument is unmounted', 'Mount it from the owner page.');
+    if (unmounted && state.isTeam) return setBanner('Team preview: not mounted yet', 'Visitors can’t see it until an owner mounts it on the team page.');
+    if (unmounted) return setBanner('The monument isn’t on display right now', 'You can still read memories (Memories button) and add new ones.');
     return setBanner('Preview', 'Drag to look around; tap an orb to read it. At the real location the monument appears through your camera.');
   }
 
@@ -582,5 +585,6 @@ if (!navigator.mediaDevices?.getUserMedia) {
 }
 loadModels();
 loadSound();
+if (isConfigured()) myRole().then((role) => { state.isTeam = Boolean(role); }).catch(() => {});
 refresh();
 setInterval(refresh, CONFIG.view.refreshSeconds * 1000);

@@ -160,6 +160,7 @@ insert into public.emotions (key, label, color, sort) values
 on conflict (key) do nothing;   -- keeps colours the team already changed
 
 alter table public.memories add column if not exists emotion text references public.emotions (key) on update cascade;
+create index if not exists memories_emotion on public.memories (emotion);
 
 -- The Unreal models uploaded from the team page (files live in the 'site-assets' bucket).
 create table if not exists public.site_assets (
