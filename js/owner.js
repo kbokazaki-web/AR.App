@@ -1,8 +1,8 @@
 // Team page. Owners: mount / move / unmount the monument, moderate, manage the team.
 // Moderators: moderate only. Signed-in accounts that aren't on the team can join with an invite code.
-import { supabase, fetchStatue, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl, myRole, currentUser, signIn, signOut } from './backend.js';
+import { supabase, fetchStatue, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl, myRole, currentUser, signIn, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset } from './backend.js';
 import { compassText, moveByMeters } from './geo.js';
-import { openReader, closeReader, formatDate, el } from './reader.js';
+import { openReader, closeReader, formatDate, el, emotionTag } from './reader.js';
 
 const $ = (id) => document.getElementById(id);
 const L = window.L; // Leaflet (loaded by owner.html)
@@ -198,6 +198,8 @@ function memoryRow(memory, pending) {
 
   const info = el('div', 'grow');
   info.appendChild(el('p', null, memory.title || 'Untitled'));
+  const feeling = emotionTag(memory.emotion);
+  if (feeling) info.appendChild(feeling);
   const metaBits = [memory.author_name || 'Anonymous', formatDate(memory.created_at)];
   if (pending && memory.review_reason) metaBits.push(describeReasons(memory.review_reason));
   if (!pending && memory.report_count) metaBits.push(`⚑ ${memory.report_count}`);
@@ -281,6 +283,106 @@ $('save-words').addEventListener('click', async () => {
   $('banned-words').value = words.join('\n');
   status('words-status', `Saved ${words.length} words. New memories are checked against them.`, 'ok');
 });
+
+// ---------------------------------------------------------------------------
+// Emotion colours (owners and moderators)
+// ---------------------------------------------------------------------------
+async function loadEmotionColors() {
+  const list = $('emotion-colors');
+  list.replaceChildren();
+  let emotions;
+  try { emotions = await fetchEmotions({ fresh: true }); }
+  catch (err) { status('colors-status', friendlyError(err), 'error'); return; }
+
+  for (const e of emotions) {
+    const row = el('div', 'color-row');
+    const picker = el('input');
+    picker.type = 'color';
+    picker.value = e.color.toLowerCase();
+    picker.setAttribute('aria-label', `Colour for ${e.label}`);
+    const info = el('div', 'grow');
+    const name = emotionTag(e.key);
+    const hex = el('code', null, e.color.toUpperCase());
+    info.append(name);
+    picker.addEventListener('input', () => {
+      name.style.color = picker.value;
+      name.querySelector('.dot').style.background = picker.value;
+      hex.textContent = picker.value.toUpperCase();
+    });
+    picker.addEventListener('change', async () => {
+      status('colors-status', `Saving ${e.label}...`);
+      try {
+        await setEmotionColor(e.key, picker.value.toUpperCase());
+        status('colors-status', `${e.label} is now ${picker.value.toUpperCase()}.`, 'ok');
+        loadMemories();
+      } catch (err) {
+        status('colors-status', friendlyError(err), 'error');
+      }
+    });
+    row.append(picker, info, hex);
+    list.appendChild(row);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Unreal models (owners only)
+// ---------------------------------------------------------------------------
+const ASSET_DEFAULT = {
+  monument: 'Not uploaded: using assets/monument.glb from the website files, or a placeholder sculpture.',
+  memory: 'Not uploaded: using assets/memory.glb from the website files, or plain glowing orbs.',
+};
+
+function formatSize(bytes) {
+  if (!bytes) return '';
+  return bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
+}
+
+async function loadAssets() {
+  let assets = {};
+  try { assets = await fetchSiteAssets(); }
+  catch (err) { status('asset-status', friendlyError(err), 'error'); }
+  for (const name of ['monument', 'memory']) {
+    const a = assets[name];
+    $(`asset-${name}-state`).textContent = a
+      ? `Uploaded ${formatDate(a.updated_at)}${a.size_bytes ? ` · ${formatSize(a.size_bytes)}` : ''}.`
+      : ASSET_DEFAULT[name];
+    document.querySelector(`[data-remove="${name}"]`).hidden = !a;
+  }
+}
+
+document.querySelectorAll('[data-upload]').forEach((button) => button.addEventListener('click', async () => {
+  const name = button.dataset.upload;
+  const file = $(`asset-${name}-file`).files?.[0];
+  if (!file) { status('asset-status', 'Choose a .glb file first.', 'error'); return; }
+  if (file.size > 50 * 1048576) { status('asset-status', `That file is ${formatSize(file.size)}; the limit is 50 MB. Reduce polygons or texture sizes in Unreal and export again.`, 'error'); return; }
+  button.disabled = true;
+  status('asset-status', `Uploading ${file.name} (${formatSize(file.size)})... Large files can take a minute.`);
+  try {
+    await uploadSiteAsset(name, file);
+    $(`asset-${name}-file`).value = '';
+    status('asset-status', `${name === 'monument' ? 'Monument' : 'Memory object'} uploaded. Open the viewer to check it.`, 'ok');
+  } catch (err) {
+    status('asset-status', friendlyError(err), 'error');
+  } finally {
+    button.disabled = false;
+    loadAssets();
+  }
+}));
+
+document.querySelectorAll('[data-remove]').forEach((button) => button.addEventListener('click', async () => {
+  const name = button.dataset.remove;
+  if (!confirm(`Remove the uploaded ${name === 'monument' ? 'monument' : 'memory object'}? The viewer goes back to the default.`)) return;
+  button.disabled = true;
+  try {
+    await removeSiteAsset(name);
+    status('asset-status', 'Removed. The viewer uses the default now.', 'ok');
+  } catch (err) {
+    status('asset-status', friendlyError(err), 'error');
+  } finally {
+    button.disabled = false;
+    loadAssets();
+  }
+}));
 
 // ---------------------------------------------------------------------------
 // Team (owners only)
@@ -375,6 +477,8 @@ async function loadTools(user) {
   $('role-line').textContent = `Signed in as ${user.email} · ${ROLE_NAME[role]}`;
   $('mount-card').hidden = !isOwner;
   $('team-card').hidden = !isOwner;
+  $('models-card').hidden = !isOwner;
+  await loadEmotionColors();
 
   try {
     statue = await fetchStatue();
@@ -399,6 +503,7 @@ async function loadTools(user) {
       }
     }
     loadTeam();
+    loadAssets();
   }
   loadMemories();
   loadAddresses();

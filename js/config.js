@@ -9,7 +9,8 @@ export const CONFIG = {
   supabaseKey: 'sb_publishable_tkVSrRHyEcPQeZVmkGYTTQ_Sc9sdUjf',
 
   // Your monument, exported from Unreal with the glTF exporter (.glb, in metres).
-  // If the file is missing, a placeholder sculpture is shown so you can test everything else.
+  // Owners can upload it on the team page (owner.html); that upload is used first.
+  // Otherwise this file is used, and if it's missing too, a placeholder sculpture is shown.
   model: {
     url: 'assets/monument.glb',
     // If the monument faces the wrong way after you set its direction on the owner page, adjust this once.
@@ -36,11 +37,17 @@ export const CONFIG = {
   },
 
   memories: {
-    nodeRadiusM: 0.12,       // size of each memory orb
+    // The object each memory appears as, exported from Unreal (.glb). Owners can upload it on the
+    // team page; that upload is used first, then this file, then a plain glowing orb.
+    // It's tinted with the memory's emotion colour: name a material "Emotion" (or "Tint") in Unreal
+    // to colour only that part; otherwise the whole object is tinted.
+    objectUrl: 'assets/memory.glb',
+    objectSizeM: 0.3,        // the memory object's largest side, in metres
+    nodeRadiusM: 0.12,       // size of each memory orb (when there's no memory object)
     helixStartM: 0.6,        // first ring height (used when the model has no Memory_0.. empties)
     ringSpacingM: 0.4,
     perRing: 10,
-    // Orb colours. Memories with a photo use the photo colour.
+    // Colours for memories with no emotion picked. (Emotion colours are set on the team page.)
     colors: { typed: '#ffd36b', document: '#c8a7ff', photo: '#7fd1ff' },
   },
 

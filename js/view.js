@@ -5,12 +5,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 import { CONFIG } from './config.js';
-import { fetchStatue, fetchMemories, isConfigured, reportMemory } from './backend.js';
+import { fetchStatue, fetchMemories, isConfigured, reportMemory, fetchEmotions, emotionInfo, fetchSiteAssets } from './backend.js';
 import { offsetMeters, distanceMeters, bearingDegrees, compassText, formatDistance } from './geo.js';
 import { OrientationCamera } from './orientation.js';
-import { openReader, closeReader, formatDate } from './reader.js';
+import { openReader, closeReader, formatDate, emotionTag } from './reader.js';
 
 const $ = (id) => document.getElementById(id);
 const DEG = Math.PI / 180;
@@ -25,6 +26,7 @@ const state = {
   user: null,            // { lat, lon, accuracy }
   gpsError: null,
   started: false,
+  emotionKey: '',        // colours last used for the memory objects (to notice team changes)
 };
 
 // ---------------------------------------------------------------------------
@@ -76,6 +78,9 @@ const nodesRoot = new THREE.Group();
 monument.add(nodesRoot);
 
 let mixer = null;
+let memoryTemplate = null;   // the memory object from Unreal (normalised), or null for plain orbs
+let memoryClips = [];
+const memoryMixers = [];
 let memorySlots = [];        // Object3D empties named Memory_0, Memory_1... from the model, if any
 let modelBounds = new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 3, 1));
 let positionalSound = null;
@@ -104,20 +109,52 @@ function placeholderMonument() {
   return { scene: group, animations: [clip] };
 }
 
-async function loadModel() {
+function gltfLoader() {
   const loader = new GLTFLoader();
   const draco = new DRACOLoader();
   draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
   loader.setDRACOLoader(draco);
+  return loader;
+}
 
-  let gltf;
-  try {
-    gltf = await loader.loadAsync(CONFIG.model.url);
-  } catch (err) {
-    console.warn(`Couldn't load ${CONFIG.model.url}; showing a placeholder.`, err);
-    gltf = placeholderMonument();
+// Uploaded on the team page first; otherwise the file in assets/; otherwise a placeholder.
+async function loadFirst(loader, urls) {
+  for (const url of urls.filter(Boolean)) {
+    try { return await loader.loadAsync(url); }
+    catch (err) { console.warn(`Couldn't load ${url}`, err); }
   }
+  return null;
+}
 
+async function loadModels() {
+  let uploaded = {};
+  try { if (isConfigured()) uploaded = await fetchSiteAssets(); } catch (err) { console.warn('Couldn’t check uploaded models', err); }
+  const loader = gltfLoader();
+  const [monumentGltf, memoryGltf] = await Promise.all([
+    loadFirst(loader, [uploaded.monument?.url, CONFIG.model.url]),
+    loadFirst(loader, [uploaded.memory?.url, CONFIG.memories.objectUrl]),
+  ]);
+  prepareMemoryTemplate(memoryGltf);
+  addMonument(monumentGltf || placeholderMonument());
+}
+
+// The memory object: centred and scaled so its largest side is CONFIG.memories.objectSizeM.
+function prepareMemoryTemplate(gltf) {
+  if (!gltf) return;
+  const model = gltf.scene;
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const largest = Math.max(size.x, size.y, size.z) || 1;
+  const holder = new THREE.Group();
+  model.position.sub(box.getCenter(new THREE.Vector3()));
+  holder.add(model);
+  holder.scale.setScalar(CONFIG.memories.objectSizeM / largest);
+  holder.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  memoryTemplate = holder;
+  memoryClips = gltf.animations || [];
+}
+
+function addMonument(gltf) {
   const model = gltf.scene;
   model.scale.setScalar(CONFIG.model.scale);
   model.traverse((o) => {
@@ -159,17 +196,52 @@ const nodeGeometry = new THREE.SphereGeometry(1, 24, 16);
 const tapGeometry = new THREE.SphereGeometry(1, 8, 6);
 const tapMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
 const nodeMaterials = {};
-function nodeMaterial(format) {
-  if (!nodeMaterials[format]) {
-    const color = new THREE.Color(CONFIG.memories.colors[format] || '#ffffff');
-    nodeMaterials[format] = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.4, roughness: 0.3 });
+function nodeMaterial(hex) {
+  if (!nodeMaterials[hex]) {
+    const color = new THREE.Color(hex);
+    nodeMaterials[hex] = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.4, roughness: 0.3 });
   }
-  return nodeMaterials[format];
+  return nodeMaterials[hex];
+}
+
+// A memory's colour: its emotion's colour (set by the team), else the colour for its format.
+function memoryColor(memory) {
+  const e = memory.emotion ? emotionInfo(memory.emotion) : null;
+  if (e) return e.color;
+  return CONFIG.memories.colors[memory.image_path ? 'photo' : memory.format] || '#ffffff';
+}
+
+// A copy of the Unreal memory object, tinted. If any material is named with "Emotion" or "Tint",
+// only those parts take the colour; otherwise the whole object does.
+function memoryObject(hex) {
+  const copy = SkeletonUtils.clone(memoryTemplate);
+  const color = new THREE.Color(hex);
+  const meshes = [];
+  copy.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  const named = (m) => /emotion|tint/i.test(m.name || '');
+  const anyNamed = meshes.some((o) => [].concat(o.material).some(named));
+  for (const mesh of meshes) {
+    mesh.material = [].concat(mesh.material).map((m) => {
+      if (anyNamed && !named(m)) return m;
+      const c = m.clone();
+      if (c.color) c.color.copy(color);
+      if (c.emissive) { c.emissive.copy(color); c.emissiveIntensity = Math.max(c.emissiveIntensity || 0, 0.8); }
+      return c;
+    });
+    if (mesh.material.length === 1) mesh.material = mesh.material[0];
+  }
+  if (memoryClips.length) {
+    const m = new THREE.AnimationMixer(copy);
+    memoryClips.forEach((clip) => m.clipAction(clip).play());
+    m.setTime(Math.random() * 5);   // so they don't all move in sync
+    memoryMixers.push(m);
+  }
+  return copy;
 }
 const tapTargets = [];
 
 function slotPosition(slotIndex) {
-  const order = Math.max(0, slotIndex - 1);       // database slots start at 1
+  const order = Math.max(0, slotIndex);           // database slots start at 0
   const target = new THREE.Vector3();
   const socket = memorySlots[order];
   if (socket) {
@@ -193,13 +265,20 @@ function rebuildMemoryNodes() {
   monument.updateMatrixWorld(true);
   nodesRoot.clear();
   tapTargets.length = 0;
+  memoryMixers.length = 0;
   for (const memory of state.memories) {
     const node = new THREE.Group();
     node.position.copy(slotPosition(memory.slot_index));
 
-    const orb = new THREE.Mesh(nodeGeometry, nodeMaterial(memory.image_path ? 'photo' : memory.format));
-    orb.scale.setScalar(CONFIG.memories.nodeRadiusM);
-    node.add(orb);
+    const hex = memoryColor(memory);
+    let visual;
+    if (memoryTemplate) {
+      visual = memoryObject(hex);
+    } else {
+      visual = new THREE.Mesh(nodeGeometry, nodeMaterial(hex));
+      visual.scale.setScalar(CONFIG.memories.nodeRadiusM);
+    }
+    node.add(visual);
 
     const tap = new THREE.Mesh(tapGeometry, tapMaterial);
     tap.userData.memory = memory;
@@ -263,9 +342,10 @@ $('list-button').addEventListener('click', () => {
     const t = document.createElement('span');
     t.textContent = memory.title || 'Untitled memory';
     const m = document.createElement('span');
-    m.className = `small tag-${memory.image_path ? 'photo' : memory.format}`;
+    m.className = 'small muted';
     m.textContent = `${memory.author_name || 'Anonymous'}${memory.image_path ? ' · photo' : ''} · ${formatDate(memory.created_at)}`;
-    row.append(t, m);
+    const feeling = emotionTag(memory.emotion);
+    row.append(...[feeling, t, m].filter(Boolean));
     row.addEventListener('click', () => { overlay.remove(); openMemory(memory); });
     panel.appendChild(row);
   });
@@ -280,11 +360,14 @@ $('list-button').addEventListener('click', () => {
 async function refresh() {
   if (!isConfigured()) return;
   try {
-    const [statue, memories] = await Promise.all([fetchStatue(), fetchMemories()]);
+    const [statue, memories, emotions] = await Promise.all([fetchStatue(), fetchMemories(), fetchEmotions({ fresh: true }).catch(() => [])]);
     state.statue = statue;
 
+    const emotionKey = emotions.map((e) => e.key + e.color).join();
     const changed = memories.length !== state.memories.length
-      || memories.some((m, i) => m.id !== state.memories[i]?.id || m.title !== state.memories[i]?.title);
+      || emotionKey !== state.emotionKey
+      || memories.some((m, i) => m.id !== state.memories[i]?.id || m.title !== state.memories[i]?.title || m.emotion !== state.memories[i]?.emotion);
+    state.emotionKey = emotionKey;
     state.memories = memories;
     if (changed) rebuildMemoryNodes();
 
@@ -463,6 +546,7 @@ renderer.setAnimationLoop(() => {
   }
 
   mixer?.update(dt);
+  for (const m of memoryMixers) m.update(dt);
 
   // Orbs bob gently; tap targets grow with distance so far-away orbs are still easy to hit.
   const t = clock.elapsedTime;
@@ -496,7 +580,7 @@ if (!navigator.mediaDevices?.getUserMedia) {
   $('start-status').textContent = 'This browser can’t use the camera here. Open the page in Safari (iPhone) or Chrome (Android), over https.';
   $('start-status').hidden = false;
 }
-loadModel();
+loadModels();
 loadSound();
 refresh();
 setInterval(refresh, CONFIG.view.refreshSeconds * 1000);

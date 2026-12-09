@@ -1,8 +1,14 @@
+The easiest way to add your Unreal models is the team page (owner.html > Unreal models), which
+uploads them for you. Files put in this folder are used only when nothing has been uploaded there.
+
 Put your exported Unreal files in this folder:
 
   monument.glb          The monument (glTF binary) from Unreal's glTF exporter.
                         Animation (skeletal or level-sequence transforms) plays automatically.
                         Optional: empties/nodes named Memory_0, Memory_1, ... mark where memories grow.
+
+  memory.glb            What each memory looks like (tinted with its emotion colour; a material
+                        named "Emotion" takes the colour, otherwise the whole object does).
 
   monument-sound.mp3    Optional ambient sound (exported from Unreal, converted to .mp3 or .m4a).
                         Then set sound.url in js/config.js to 'assets/monument-sound.mp3'.

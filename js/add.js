@@ -1,5 +1,5 @@
 // "Add a memory" page: the QR code points here.
-import { addMemory, preparePhoto, isConfigured, friendlyError, currentUser } from './backend.js';
+import { addMemory, preparePhoto, isConfigured, friendlyError, currentUser, fetchEmotions } from './backend.js';
 import { CONFIG } from './config.js';
 
 const $ = (id) => document.getElementById(id);
@@ -62,6 +62,36 @@ async function showAccountLine() {
   line.hidden = false;
 }
 showAccountLine();
+
+// ---------------------------------------------------------------------------
+// Emotion (optional): sets the colour of the memory on the monument
+// ---------------------------------------------------------------------------
+let chosenEmotion = null;
+async function showEmotionPicker() {
+  const picker = $('emotion-picker');
+  let emotions = [];
+  try { emotions = isConfigured() ? await fetchEmotions() : []; } catch { /* offline: no picker */ }
+  if (!emotions.length) { picker.hidden = true; $('emotion-label').hidden = true; return; }
+  picker.replaceChildren();
+  for (const e of emotions) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'emotion-chip';
+    chip.setAttribute('role', 'radio');
+    chip.setAttribute('aria-checked', 'false');
+    chip.style.color = e.color;
+    const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = e.color;
+    const label = document.createElement('span'); label.className = 'label'; label.textContent = e.label;
+    chip.append(dot, label);
+    chip.addEventListener('click', () => {
+      chosenEmotion = chosenEmotion === e.key ? null : e.key;
+      picker.querySelectorAll('.emotion-chip').forEach((c) => c.setAttribute('aria-checked', 'false'));
+      if (chosenEmotion) chip.setAttribute('aria-checked', 'true');
+    });
+    picker.appendChild(chip);
+  }
+}
+showEmotionPicker();
 
 // ---------------------------------------------------------------------------
 // Dictation: speech becomes typed words (built into Chrome and Safari). Nothing is recorded.
@@ -208,6 +238,7 @@ $('submit').addEventListener('click', async () => {
       authorName: $('author').value,
       photoBlob,
       sourceFileName: activeTab === 'document' ? documentFileName : null,
+      emotion: chosenEmotion,
     });
 
     if (status === 'approved') {

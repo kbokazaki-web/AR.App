@@ -1,15 +1,16 @@
 // "Your memories" page: optional visitor accounts.
 import {
   isConfigured, friendlyError, currentUser, myRole, signIn, signUp, signOut, changePassword,
-  fetchMyMemories, editMyMemory, deleteMyMemory, deleteMyAccount, photoUrl,
+  fetchMyMemories, editMyMemory, deleteMyMemory, deleteMyAccount, photoUrl, fetchEmotions,
 } from './backend.js';
-import { openReader, formatDate, el } from './reader.js';
+import { openReader, formatDate, el, emotionTag } from './reader.js';
 import { CONFIG } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 const next = new URLSearchParams(location.search).get('next');
 const SAFE_NEXT = ['add.html', 'view.html', 'owner.html', 'index.html'];
 let mode = 'signin';
+let emotions = [];
 
 function status(id, text, kind = '') {
   const s = $(id);
@@ -79,6 +80,11 @@ function editForm(memory, row) {
   const title = el('input'); title.type = 'text'; title.maxLength = CONFIG.limits.maxTitleChars; title.value = memory.title || '';
   const bodyLabel = el('label', null, 'Your memory');
   const body = el('textarea'); body.maxLength = CONFIG.limits.maxBodyChars; body.value = memory.body || '';
+  const feelLabel = el('label', null, 'Emotion (optional)');
+  const feel = el('select');
+  feel.appendChild(new Option('No emotion', ''));
+  emotions.forEach((e) => feel.appendChild(new Option(e.label, e.key)));
+  feel.value = memory.emotion || '';
   const nameLabel = el('label', null, 'Username (optional)');
   const name = el('input'); name.type = 'text'; name.maxLength = CONFIG.limits.maxNameChars; name.value = memory.author_name || '';
   const note = el('p', 'small muted', 'Edits are checked the same way as new memories. If something gets flagged, it waits for review before it shows again.');
@@ -94,7 +100,7 @@ function editForm(memory, row) {
     if (!body.value.trim()) { msg.textContent = 'Write something first.'; msg.className = 'status error'; msg.hidden = false; return; }
     save.disabled = true;
     try {
-      const result = await editMyMemory(memory.id, { title: title.value, body: body.value, authorName: name.value });
+      const result = await editMyMemory(memory.id, { title: title.value, body: body.value, authorName: name.value, emotion: feel.value });
       await loadMine(result === 'pending' && memory.status === 'approved'
         ? 'Saved. Your edit was flagged, so the memory is hidden until the team checks it.'
         : 'Saved.');
@@ -104,7 +110,7 @@ function editForm(memory, row) {
     }
   });
 
-  box.append(titleLabel, title, bodyLabel, body, nameLabel, name, note, msg, buttons);
+  box.append(titleLabel, title, bodyLabel, body, feelLabel, feel, nameLabel, name, note, msg, buttons);
   return box;
 }
 
@@ -119,6 +125,8 @@ function memoryRow(memory) {
 
   const info = el('div', 'grow');
   info.appendChild(el('p', null, memory.title || 'Untitled'));
+  const feeling = emotionTag(memory.emotion);
+  if (feeling) info.appendChild(feeling);
   const meta = el('p', 'small muted');
   meta.append(statusPill(memory), ` ${formatDate(memory.created_at)}${memory.edited_at ? ' · edited' : ''}`);
   info.appendChild(meta);
@@ -196,6 +204,7 @@ async function render() {
   if (!user) return;
   $('who').textContent = `Signed in as ${user.email}`;
   $('team-link').hidden = !(await myRole());
+  try { emotions = await fetchEmotions(); } catch { emotions = []; }
   loadMine();
 }
 

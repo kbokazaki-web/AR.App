@@ -75,6 +75,40 @@
         </div>
       </div>
 
+      <div class="card" id="models-card" hidden>
+        <h2>Unreal models</h2>
+        <p class="small muted">Export from Unreal as <strong>glTF binary (.glb)</strong> (File › Export Selected, with the glTF Exporter plugin on), then upload here. Visitors get the new model the next time they open the viewer. Up to 50 MB; smaller loads faster on phones.</p>
+
+        <div class="asset-block">
+          <h3 style="margin:.2rem 0">Monument</h3>
+          <p class="small muted" id="asset-monument-state">Checking...</p>
+          <input type="file" id="asset-monument-file" accept=".glb,model/gltf-binary">
+          <div class="row" style="margin-top:10px">
+            <button type="button" class="primary" data-upload="monument">Upload monument</button>
+            <button type="button" class="danger" data-remove="monument" hidden>Remove upload</button>
+          </div>
+        </div>
+
+        <div class="asset-block">
+          <h3 style="margin:.2rem 0">Memory object</h3>
+          <p class="small muted">What each memory looks like on the monument. It's tinted with the memory's emotion colour. Name a material <strong>Emotion</strong> in Unreal to colour only that part. Keep it light: there's one per memory.</p>
+          <p class="small muted" id="asset-memory-state">Checking...</p>
+          <input type="file" id="asset-memory-file" accept=".glb,model/gltf-binary">
+          <div class="row" style="margin-top:10px">
+            <button type="button" class="primary" data-upload="memory">Upload memory object</button>
+            <button type="button" class="danger" data-remove="memory" hidden>Remove upload</button>
+          </div>
+        </div>
+        <div id="asset-status" class="status" hidden></div>
+      </div>
+
+      <div class="card">
+        <h2>Emotion colours</h2>
+        <p class="small muted">Visitors pick one of these when they add a memory. The colour tints that memory on the monument and in the lists. Changes show for visitors within about 20 seconds.</p>
+        <div id="emotion-colors"></div>
+        <div id="colors-status" class="status" hidden></div>
+      </div>
+
       <div class="card">
         <h2>Waiting for review <span class="badge" id="pending-count">0</span></h2>
         <p class="small muted">Photos, flagged words, repeat-strike addresses and reported memories wait here. Approve to put it on the monument; Reject deletes it permanently and adds a strike to the address that posted it.</p>

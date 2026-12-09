@@ -20,7 +20,7 @@ export async function fetchStatue() {
 export async function fetchMemories() {
   const { data, error } = await supabase
     .from('memories')
-    .select('id, slot_index, format, title, body, author_name, image_path, source_file_name, created_at')
+    .select('id, slot_index, format, title, body, author_name, image_path, source_file_name, created_at, emotion')
     .eq('status', 'approved')
     .order('slot_index', { ascending: true });
   if (error) throw error;
@@ -84,7 +84,7 @@ export async function photoUrl(path) {
  * Sends a memory. Returns 'approved' (it's on the monument now) or 'pending' (waiting for the owner).
  * format: 'typed' | 'document'
  */
-export async function addMemory({ format, title, body, authorName = '', photoBlob = null, sourceFileName = null }) {
+export async function addMemory({ format, title, body, authorName = '', photoBlob = null, sourceFileName = null, emotion = null }) {
   const imagePath = photoBlob ? await uploadPhoto(photoBlob) : null;
   const { data, error } = await supabase.rpc('add_memory', {
     p_format: format,
@@ -93,6 +93,7 @@ export async function addMemory({ format, title, body, authorName = '', photoBlo
     p_author_name: (authorName || '').trim() || null,
     p_image_path: imagePath,
     p_source_file_name: sourceFileName,
+    p_emotion: emotion || null,
   });
   if (error) throw error;
   return data;
@@ -180,9 +181,10 @@ export async function fetchMyMemories() {
 }
 
 /** Returns 'approved' or 'pending' (flagged edits wait for review). */
-export async function editMyMemory(id, { title, body, authorName }) {
+export async function editMyMemory(id, { title, body, authorName, emotion }) {
   const { data, error } = await supabase.rpc('edit_my_memory', {
     p_memory_id: id, p_title: (title || '').trim(), p_body: (body || '').trim(), p_author_name: (authorName || '').trim() || null,
+    p_emotion: emotion || null,
   });
   if (error) throw error;
   return data;
@@ -204,11 +206,75 @@ export async function deleteMyAccount() {
   await supabase.auth.signOut({ scope: 'local' });
 }
 
+// ---------------------------------------------------------------------------
+// Emotions: each has a colour the team can change
+// ---------------------------------------------------------------------------
+let emotionList = [];
+
+/** All emotions in display order: [{ key, label, color }]. Cached after the first call. */
+export async function fetchEmotions({ fresh = false } = {}) {
+  if (emotionList.length && !fresh) return emotionList;
+  const { data, error } = await supabase.from('emotions').select('key, label, color, sort').order('sort');
+  if (error) throw error;
+  emotionList = data ?? [];
+  return emotionList;
+}
+
+/** The emotion for a key from the cached list (call fetchEmotions first), or null. */
+export function emotionInfo(key) {
+  return emotionList.find((e) => e.key === key) || null;
+}
+
+export async function setEmotionColor(key, color) {
+  const { data, error } = await supabase.from('emotions').update({ color, updated_at: new Date().toISOString() }).eq('key', key).select();
+  if (error) throw error;
+  if (!data?.length) throw new Error('Only the team can change colours.');
+  emotionList = emotionList.map((e) => (e.key === key ? { ...e, color } : e));
+}
+
+// ---------------------------------------------------------------------------
+// Unreal models uploaded from the team page ('monument' and 'memory')
+// ---------------------------------------------------------------------------
+const ASSET_BUCKET = 'site-assets';
+
+/** { monument: {path, size_bytes, updated_at, url}, memory: {...} } — missing keys mean "not uploaded". */
+export async function fetchSiteAssets() {
+  const { data, error } = await supabase.from('site_assets').select('*');
+  if (error) throw error;
+  const out = {};
+  for (const row of data ?? []) {
+    out[row.name] = { ...row, url: supabase.storage.from(ASSET_BUCKET).getPublicUrl(row.path).data.publicUrl };
+  }
+  return out;
+}
+
+/** Owners: upload a .glb as the monument or the memory object, replacing the previous one. */
+export async function uploadSiteAsset(name, file) {
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  if (String.fromCharCode(...head) !== 'glTF') throw new Error('That isn’t a .glb file. In Unreal, export as glTF binary (.glb).');
+  const previous = (await fetchSiteAssets())[name];
+  const path = `${name}-${Date.now()}.glb`;
+  const { error: upError } = await supabase.storage.from(ASSET_BUCKET).upload(path, file, { contentType: 'model/gltf-binary', upsert: false });
+  if (upError) throw upError;
+  const { error } = await supabase.from('site_assets').upsert({ name, path, size_bytes: file.size, updated_at: new Date().toISOString() });
+  if (error) { await supabase.storage.from(ASSET_BUCKET).remove([path]); throw error; }
+  if (previous?.path) await supabase.storage.from(ASSET_BUCKET).remove([previous.path]);
+}
+
+/** Owners: go back to the default (assets/ folder file, or the built-in placeholder). */
+export async function removeSiteAsset(name) {
+  const previous = (await fetchSiteAssets())[name];
+  const { error } = await supabase.from('site_assets').delete().eq('name', name);
+  if (error) throw error;
+  if (previous?.path) await supabase.storage.from(ASSET_BUCKET).remove([previous.path]);
+}
+
 export function friendlyError(err) {
   const msg = (err && (err.message || err.error_description)) || String(err);
   const coded = msg.match(/^(BLOCKED|RATE|TOO_LONG):\s*(.*)$/);
   if (coded) return coded[2];
   if (/Failed to fetch|NetworkError|network/i.test(msg)) return 'No connection. Check your internet and try again.';
+  if (/exceeded the maximum allowed size|Payload too large|413/i.test(msg)) return 'That file is too big (the limit is 50 MB). Reduce polygons or texture sizes in Unreal and export again.';
   if (/row-level security|permission denied|401|403/i.test(msg)) return 'Not allowed. (Some actions need you to sign in.)';
   if (/Invalid login credentials/i.test(msg)) return 'Wrong email or password.';
   if (/User already registered/i.test(msg)) return 'There’s already an account with that email. Sign in instead.';

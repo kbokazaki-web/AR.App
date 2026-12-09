@@ -16,8 +16,10 @@
 --   Visitors        anyone; can add and report memories.
 --   Accounts        optional visitor logins; can edit or delete their own memories.
 --   Team moderator  reviews memories, strikes, banned words.
---   Team owner      everything a moderator can, plus mount/move the monument
---                   and manage the team. Team members join with an invite code.
+--   Team owner      everything a moderator can, plus mount/move the monument,
+--                   upload the Unreal models and manage the team.
+--                   Team members join with an invite code.
+--   Emotion colours can be changed by owners and moderators.
 -- ===========================================================================
 
 
@@ -137,6 +139,36 @@ create table if not exists public.banned_words (
   word text primary key check (char_length(word) between 2 and 60)
 );
 
+-- The emotions a visitor can pick, and the colour each one gives its memory object.
+-- The team changes colours on the team page.
+create table if not exists public.emotions (
+  key        text primary key check (key ~ '^[a-z]{2,20}$'),
+  label      text not null check (char_length(label) between 1 and 30),
+  color      text not null check (color ~ '^#[0-9a-fA-F]{6}$'),
+  sort       int  not null default 0,
+  updated_at timestamptz not null default now()
+);
+insert into public.emotions (key, label, color, sort) values
+  ('happy',     'Happy',     '#FFD34D', 1),
+  ('sad',       'Sad',       '#4A7BD0', 2),
+  ('angry',     'Angry',     '#E5484D', 3),
+  ('surprised', 'Surprised', '#FF9F43', 4),
+  ('excited',   'Excited',   '#FF5FA2', 5),
+  ('disgust',   'Disgust',   '#6BBF59', 6),
+  ('fear',      'Fear',      '#8E6CCF', 7),
+  ('hopeful',   'Hopeful',   '#5CD6C0', 8)
+on conflict (key) do nothing;   -- keeps colours the team already changed
+
+alter table public.memories add column if not exists emotion text references public.emotions (key) on update cascade;
+
+-- The Unreal models uploaded from the team page (files live in the 'site-assets' bucket).
+create table if not exists public.site_assets (
+  name       text primary key check (name in ('monument', 'memory')),
+  path       text not null check (path ~ '^(monument|memory)-[0-9]+\.glb$'),
+  size_bytes bigint,
+  updated_at timestamptz not null default now()
+);
+
 
 -- ---------------------------------------------------------------------------
 -- Shared checks and roles
@@ -219,6 +251,8 @@ alter table public.statue           enable row level security;
 alter table public.memories         enable row level security;
 alter table public.poster_addresses enable row level security;
 alter table public.banned_words     enable row level security;
+alter table public.emotions         enable row level security;
+alter table public.site_assets      enable row level security;
 
 grant select on public.statue to anon, authenticated;
 grant update on public.statue to authenticated;
@@ -226,11 +260,15 @@ grant update on public.statue to authenticated;
 -- Visitors who aren't signed in only see the public columns (not which account posted it)
 revoke select on public.memories from anon;
 grant select (id, slot_index, status, format, title, body, author_name, image_path,
-              source_file_name, created_at) on public.memories to anon;
+              source_file_name, created_at, emotion) on public.memories to anon;
 grant select, update, delete on public.memories to authenticated;
 
 grant select, update on public.poster_addresses to authenticated;
 grant select, insert, delete on public.banned_words to authenticated;
+grant select on public.emotions to anon, authenticated;
+grant update (color) on public.emotions to authenticated;
+grant select on public.site_assets to anon, authenticated;
+grant insert, update, delete on public.site_assets to authenticated;
 
 drop policy if exists "statue: everyone reads"    on public.statue;
 drop policy if exists "statue: owner updates"     on public.statue;
@@ -270,19 +308,36 @@ create policy "words: team reads"   on public.banned_words for select to authent
 create policy "words: team inserts" on public.banned_words for insert to authenticated with check (public.is_staff());
 create policy "words: team deletes" on public.banned_words for delete to authenticated using (public.is_staff());
 
+drop policy if exists "emotions: everyone reads"    on public.emotions;
+drop policy if exists "emotions: team sets colours" on public.emotions;
+create policy "emotions: everyone reads"    on public.emotions for select using (true);
+create policy "emotions: team sets colours" on public.emotions for update to authenticated
+  using (public.is_staff()) with check (public.is_staff());
+
+drop policy if exists "site assets: everyone reads"   on public.site_assets;
+drop policy if exists "site assets: owners add"       on public.site_assets;
+drop policy if exists "site assets: owners change"    on public.site_assets;
+drop policy if exists "site assets: owners remove"    on public.site_assets;
+create policy "site assets: everyone reads" on public.site_assets for select using (true);
+create policy "site assets: owners add"     on public.site_assets for insert to authenticated with check (public.is_owner());
+create policy "site assets: owners change"  on public.site_assets for update to authenticated using (public.is_owner()) with check (public.is_owner());
+create policy "site assets: owners remove"  on public.site_assets for delete to authenticated using (public.is_owner());
+
 
 -- ---------------------------------------------------------------------------
 -- Visitors: add a memory. Returns 'approved' or 'pending'.
 -- If the visitor is signed in, the memory is linked to their account.
 -- Errors start with BLOCKED: / RATE: / TOO_LONG: (the site shows the text after it).
 -- ---------------------------------------------------------------------------
+drop function if exists public.add_memory(text, text, text, text, text, text);  -- older version without emotion
 create or replace function public.add_memory(
   p_format text,
   p_title text,
   p_body text,
   p_author_name text default null,
   p_image_path text default null,
-  p_source_file_name text default null
+  p_source_file_name text default null,
+  p_emotion text default null
 ) returns text
 language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -303,6 +358,10 @@ begin
   if char_length(p_title) > 120 then raise exception 'TOO_LONG: Please shorten the title to 120 characters.'; end if;
   if char_length(coalesce(p_author_name, '')) > 40 then raise exception 'TOO_LONG: Please shorten the name to 40 characters.'; end if;
   if p_image_path is not null and p_image_path !~ '^img/[0-9a-f-]{36}\.jpg$' then raise exception 'That photo upload didn’t work. Try again.'; end if;
+  p_emotion := nullif(trim(lower(p_emotion)), '');
+  if p_emotion is not null and not exists (select 1 from public.emotions where key = p_emotion) then
+    raise exception 'Pick one of the listed emotions.';
+  end if;
 
   select strikes into v_strikes from public.poster_addresses where ip_hash = v_hash;
   v_strikes := coalesce(v_strikes, 0);
@@ -321,12 +380,12 @@ begin
   v_status := case when cardinality(v_reasons) = 0 then 'approved' else 'pending' end;
 
   insert into public.memories (status, format, title, body, author_name, image_path, source_file_name,
-                               review_reason, slot_index, approved_at, user_id)
+                               review_reason, slot_index, approved_at, user_id, emotion)
   values (v_status, p_format, p_title, p_body, p_author_name, p_image_path, left(p_source_file_name, 200),
           nullif(array_to_string(v_reasons, ','), ''),
           case when v_status = 'approved' then nextval('public.memory_slot_seq') end,
           case when v_status = 'approved' then now() end,
-          auth.uid())
+          auth.uid(), p_emotion)
   returning id into v_id;
 
   insert into private.memory_posters (memory_id, ip_hash) values (v_id, v_hash);
@@ -378,11 +437,13 @@ $$;
 -- Edit the words of your memory. The same checks run again: a clean edit of a
 -- memory that's on the monument stays on; anything flagged waits for review.
 -- Returns the memory's status afterwards: 'approved' or 'pending'.
+drop function if exists public.edit_my_memory(bigint, text, text, text);  -- older version without emotion
 create or replace function public.edit_my_memory(
   p_memory_id bigint,
   p_title text,
   p_body text,
-  p_author_name text default null
+  p_author_name text default null,
+  p_emotion text default null
 ) returns text
 language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -401,6 +462,10 @@ begin
   if char_length(p_body) > 2000 then raise exception 'TOO_LONG: Please shorten your memory to 2,000 characters.'; end if;
   if char_length(p_title) > 120 then raise exception 'TOO_LONG: Please shorten the title to 120 characters.'; end if;
   if char_length(coalesce(p_author_name, '')) > 40 then raise exception 'TOO_LONG: Please shorten the name to 40 characters.'; end if;
+  p_emotion := nullif(trim(lower(p_emotion)), '');
+  if p_emotion is not null and not exists (select 1 from public.emotions where key = p_emotion) then
+    raise exception 'Pick one of the listed emotions.';
+  end if;
 
   v_status := v_mem.status;
   v_reason := v_mem.review_reason;
@@ -412,7 +477,7 @@ begin
   end if;
 
   update public.memories
-     set title = p_title, body = p_body, author_name = p_author_name,
+     set title = p_title, body = p_body, author_name = p_author_name, emotion = p_emotion,
          status = v_status, review_reason = v_reason, edited_at = now()
    where id = p_memory_id;
 
@@ -595,9 +660,9 @@ declare
   f text;
 begin
   foreach f in array array[
-    'public.add_memory(text, text, text, text, text, text)',
+    'public.add_memory(text, text, text, text, text, text, text)',
     'public.report_memory(bigint, text)',
-    'public.edit_my_memory(bigint, text, text, text)',
+    'public.edit_my_memory(bigint, text, text, text, text)',
     'public.delete_my_memory(bigint)',
     'public.delete_my_account()',
     'public.approve_memory(bigint)',
@@ -615,11 +680,11 @@ end;
 $$;
 
 -- Visitors (signed in or not)
-grant execute on function public.add_memory(text, text, text, text, text, text) to anon, authenticated;
+grant execute on function public.add_memory(text, text, text, text, text, text, text) to anon, authenticated;
 grant execute on function public.report_memory(bigint, text)                   to anon, authenticated;
 -- Signed-in accounts (each function checks who you are)
 grant execute on function public.my_role()                                     to authenticated;
-grant execute on function public.edit_my_memory(bigint, text, text, text)      to authenticated;
+grant execute on function public.edit_my_memory(bigint, text, text, text, text) to authenticated;
 grant execute on function public.delete_my_memory(bigint)                      to authenticated;
 grant execute on function public.delete_my_account()                           to authenticated;
 grant execute on function public.join_team(text)                               to authenticated;
@@ -670,6 +735,30 @@ create policy "memory-images: team views all" on storage.objects for select to a
 
 create policy "memory-images: team deletes" on storage.objects for delete to authenticated
   using (bucket_id = 'memory-images' and public.is_staff());
+
+
+-- ---------------------------------------------------------------------------
+-- Model storage: public bucket for the Unreal exports (monument and memory object).
+-- Anyone can download them (the viewer needs to); only owners can upload or remove.
+-- Each upload gets a new file name so phones never keep an old cached copy.
+-- ---------------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('site-assets', 'site-assets', true, 52428800, null)
+on conflict (id) do update set public = true, file_size_limit = 52428800;
+
+drop policy if exists "site-assets: owners upload" on storage.objects;
+drop policy if exists "site-assets: owners list"   on storage.objects;
+drop policy if exists "site-assets: owners update" on storage.objects;
+drop policy if exists "site-assets: owners delete" on storage.objects;
+create policy "site-assets: owners upload" on storage.objects for insert to authenticated
+  with check (bucket_id = 'site-assets' and name ~ '^(monument|memory)-[0-9]+\.glb$' and public.is_owner());
+create policy "site-assets: owners list" on storage.objects for select to authenticated
+  using (bucket_id = 'site-assets' and public.is_owner());
+create policy "site-assets: owners update" on storage.objects for update to authenticated
+  using (bucket_id = 'site-assets' and public.is_owner())
+  with check (bucket_id = 'site-assets' and name ~ '^(monument|memory)-[0-9]+\.glb$' and public.is_owner());
+create policy "site-assets: owners delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'site-assets' and public.is_owner());
 
 
 -- Quick check: should return one row with mounted = false the first time.

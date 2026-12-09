@@ -17,6 +17,17 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 | `account.html` | Visitors (optional) | Create an account or sign in; edit or delete your own memories; change password; delete account |
 | `owner.html` | The team | Owners: place/move/unmount the monument, manage the team. Owners and moderators: review queue, reject, forgive addresses, banned words |
 
+## Emotions and models
+
+- Visitors can pick an emotion for their memory: Happy, Sad, Angry, Surprised, Excited, Disgust, Fear
+  or Hopeful (optional). Each emotion has a colour; owners and moderators change colours on the team
+  page, and the monument updates within about 20 seconds.
+- Owners upload the monument and the **memory object** (what each memory looks like) on the team page.
+  Each memory object is tinted with its emotion's colour. Name a material **Emotion** (or **Tint**) in
+  Unreal to colour only that part; otherwise the whole object is tinted. Keep it light (one per memory).
+  Uploads go to Supabase Storage (max 50 MB each) and replace the previous file.
+- The viewer uses: uploaded model > file in `assets/` > built-in placeholder (orb for memories).
+
 ## Accounts and the team
 
 - **Visitors** don't need an account. If they're signed in when they add a memory, it's linked to their
@@ -38,7 +49,8 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
    replace OWNER_EMAIL (one place) in `backend/supabase_setup.sql` and run it in the SQL Editor.
    Then in Authentication > Sign In / Providers > Email, turn **Confirm email** off (see below).
 2. Put the Project URL and publishable key in `js/config.js`.
-3. Put `monument.glb` (and optional sound) in `assets/`.
+3. Upload your Unreal models on the team page (`owner.html` > Unreal models): the monument and the
+   memory object, as glTF binary (.glb). (Or put `monument.glb` / `memory.glb` in `assets/`.)
 4. Host the folder on any HTTPS static host (GitHub Pages, Netlify, Cloudflare Pages).
    Camera, GPS and compass only work over https.
 5. Open `owner.html`, sign in, drag the pin to the spot, set the direction, Mount.

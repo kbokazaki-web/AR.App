@@ -1,5 +1,5 @@
 // The "read a memory" panel, shared by the viewer and the owner page.
-import { photoUrl, hasReported } from './backend.js';
+import { photoUrl, hasReported, emotionInfo } from './backend.js';
 
 const FORMAT_LABEL = { typed: 'Written', document: 'Document' };
 
@@ -16,6 +16,18 @@ export function el(tag, className, text) {
   if (className) node.className = className;
   if (text != null) node.textContent = text; // textContent: visitor text is never treated as HTML
   return node;
+}
+
+/** A coloured dot + emotion name, or null if the memory has no emotion. */
+export function emotionTag(key) {
+  const e = key ? emotionInfo(key) : null;
+  if (!e) return null;
+  const tag = el('span', 'emotion-tag');
+  tag.style.color = e.color;
+  const dot = el('span', 'dot');
+  dot.style.background = e.color;
+  tag.append(dot, e.label);
+  return tag;
 }
 
 let current = null;
@@ -45,6 +57,8 @@ export function openReader(memory, options = {}) {
 
   panel.appendChild(el('p', `tag tag-${memory.image_path ? 'photo' : memory.format}`,
     `${FORMAT_LABEL[memory.format] || 'Memory'}${memory.image_path ? ' + photo' : ''}`));
+  const feeling = emotionTag(memory.emotion);
+  if (feeling) panel.appendChild(feeling);
   panel.appendChild(el('h2', null, memory.title || 'Untitled memory'));
 
   const meta = [memory.author_name ? `by ${memory.author_name}` : 'Anonymous', formatDate(memory.created_at)];
