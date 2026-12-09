@@ -11,18 +11,16 @@
 </head>
 <body>
   <main class="page">
-    <p class="brand">Memory Space · Team</p>
+    <header id="site-nav"></header>
 
-    <!-- Sign in -->
-    <section id="signin">
-      <h1>Team sign-in</h1>
-      <p class="muted">For the monument's owners and moderators. Joining the team? <a href="account.html?next=owner.html">Create an account</a> first, then sign in here and enter your invite code.</p>
-      <label for="email">Email</label>
-      <input type="email" id="email" autocomplete="username">
-      <label for="password">Password</label>
-      <input type="password" id="password" autocomplete="current-password">
-      <div id="signin-status" class="status error" hidden></div>
-      <button class="primary block" id="signin-button" type="button" style="margin-top:16px">Sign in</button>
+    <!-- Not signed in -->
+    <section id="signin" hidden>
+      <h1>Team page</h1>
+      <p class="muted">For the monument's owners and moderators. Sign in to manage the monument, memories, colours and the team.</p>
+      <div class="signin-choice">
+        <a class="button primary block" href="login.html?next=owner.html">Sign in</a>
+      </div>
+      <p class="small muted">Joining with an invite code? <a href="login.html?mode=signup&amp;next=owner.html">Create an account</a> (or sign in), and you'll come back here to enter your code.</p>
     </section>
 
     <!-- Signed in, not on the team yet -->
@@ -33,19 +31,13 @@
       <label for="invite-code">Invite code</label>
       <input type="text" id="invite-code" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
       <div id="join-status" class="status" hidden></div>
-      <div class="row" style="margin-top:16px">
-        <button class="primary" id="join-button" type="button">Join</button>
-        <button class="signout" type="button">Sign out</button>
-      </div>
-      <p class="small muted"><a href="account.html">Your memories</a></p>
+      <button class="primary block" id="join-button" type="button" style="margin-top:16px">Join the team</button>
+      <p class="small muted">Wrong account? Use the menu at the top right to sign out.</p>
     </section>
 
     <!-- Team tools -->
     <section id="tools" hidden>
-      <div class="row" style="align-items:center">
-        <h1 style="margin:0">Your monument</h1>
-        <button class="signout" type="button" style="flex:0">Sign out</button>
-      </div>
+      <h1>Your monument</h1>
       <p class="small muted" id="role-line"></p>
       <p class="muted" id="mount-state"></p>
 
@@ -161,6 +153,7 @@
     </section>
   </main>
 
+  <script type="module" src="js/nav.js"></script>
   <script type="module" src="js/owner.js"></script>
 </body>
 </html>

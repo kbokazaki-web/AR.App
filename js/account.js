@@ -1,15 +1,12 @@
 // "Your memories" page: optional visitor accounts.
 import {
-  isConfigured, friendlyError, currentUser, myRole, signIn, signUp, signOut, changePassword,
+  isConfigured, friendlyError, currentUser, myRole, changePassword,
   fetchMyMemories, editMyMemory, deleteMyMemory, deleteMyAccount, photoUrl, fetchEmotions,
 } from './backend.js';
 import { openReader, formatDate, el, emotionTag } from './reader.js';
 import { CONFIG } from './config.js';
 
 const $ = (id) => document.getElementById(id);
-const next = new URLSearchParams(location.search).get('next');
-const SAFE_NEXT = ['add.html', 'view.html', 'owner.html', 'index.html'];
-let mode = 'signin';
 let emotions = [];
 
 function status(id, text, kind = '') {
@@ -20,58 +17,12 @@ function status(id, text, kind = '') {
 }
 
 // ---------------------------------------------------------------------------
-// Sign in / create account
-// ---------------------------------------------------------------------------
-document.querySelectorAll('[data-mode]').forEach((tab) => {
-  tab.addEventListener('click', () => {
-    mode = tab.dataset.mode;
-    document.querySelectorAll('[data-mode]').forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
-    $('confirm-wrap').hidden = mode !== 'signup';
-    $('password').autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
-    $('auth-button').textContent = mode === 'signup' ? 'Create account' : 'Sign in';
-    status('auth-status', '');
-  });
-});
-
-$('auth-button').addEventListener('click', async () => {
-  status('auth-status', '');
-  if (!isConfigured()) { status('auth-status', 'Setup needed: add your Supabase URL and key in js/config.js.', 'error'); return; }
-  const email = $('email').value.trim();
-  const password = $('password').value;
-  if (!email || !password) { status('auth-status', 'Enter your email and a password.', 'error'); return; }
-
-  const button = $('auth-button');
-  button.disabled = true;
-  try {
-    if (mode === 'signup') {
-      if (password.length < 8) { status('auth-status', 'Use at least 8 characters for your password.', 'error'); return; }
-      if (password !== $('password2').value) { status('auth-status', 'The two passwords don’t match.', 'error'); return; }
-      const data = await signUp(email, password);
-      if (!data.session) {
-        status('auth-status', 'Almost there: check your email to confirm your account, then sign in here.', 'ok');
-        return;
-      }
-    } else {
-      await signIn(email, password);
-    }
-    if (next && SAFE_NEXT.includes(next)) { location.href = next; return; }
-    await render();
-  } catch (err) {
-    status('auth-status', friendlyError(err), 'error');
-  } finally {
-    button.disabled = false;
-  }
-});
-
-$('signout').addEventListener('click', async () => { await signOut(); render(); });
-
-// ---------------------------------------------------------------------------
 // Your memories
 // ---------------------------------------------------------------------------
 function statusPill(memory) {
   return memory.status === 'approved'
-    ? el('span', 'pill live', 'On the monument')
-    : el('span', 'pill wait', 'Waiting for review');
+    ? el('span', 'status-pill live', 'On the monument')
+    : el('span', 'status-pill wait', 'Waiting for review');
 }
 
 function editForm(memory, row) {

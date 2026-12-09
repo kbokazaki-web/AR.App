@@ -56,7 +56,7 @@ async function showAccountLine() {
     line.append(a, '. (Your email is never shown.)');
   } else {
     line.append('Want to edit or delete it later? ');
-    const a = document.createElement('a'); a.href = 'account.html?next=add.html'; a.textContent = 'Sign in or create an account';
+    const a = document.createElement('a'); a.href = 'login.html?next=add.html'; a.textContent = 'Sign in or create an account';
     line.append(a, ' first. It’s optional.');
   }
   line.hidden = false;

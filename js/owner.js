@@ -1,6 +1,6 @@
 // Team page. Owners: mount / move / unmount the monument, moderate, manage the team.
 // Moderators: moderate only. Signed-in accounts that aren't on the team can join with an invite code.
-import { supabase, fetchStatue, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl, myRole, currentUser, signIn, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset } from './backend.js';
+import { supabase, fetchStatue, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl, myRole, currentUser, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset } from './backend.js';
 import { compassText, moveByMeters } from './geo.js';
 import { openReader, closeReader, formatDate, el, emotionTag } from './reader.js';
 
@@ -32,23 +32,6 @@ async function showForSession() {
   if (user && !role) $('join-who').textContent = `Signed in as ${user.email}.`;
   if (role) await loadTools(user);
 }
-
-$('signin-button').addEventListener('click', async () => {
-  status('signin-status', '');
-  if (!isConfigured()) { status('signin-status', 'Setup needed: add your Supabase URL and key in js/config.js.', 'error'); return; }
-  try {
-    await signIn($('email').value, $('password').value);
-  } catch (err) {
-    status('signin-status', friendlyError(err), 'error');
-    return;
-  }
-  showForSession();
-});
-
-document.querySelectorAll('.signout').forEach((b) => b.addEventListener('click', async () => {
-  await signOut();
-  location.reload();
-}));
 
 $('join-button').addEventListener('click', async () => {
   status('join-status', '');

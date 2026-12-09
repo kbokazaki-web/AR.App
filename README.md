@@ -14,6 +14,7 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 | `index.html` | Everyone | Start page |
 | `add.html` | Visitors (QR code target) | Write (with dictation) or bring text from a document; optional photo and username |
 | `view.html` | Visitors | The AR view at the monument's location; "Preview without being there" for desktop |
+| `login.html` | Everyone | One sign-in page: sign in, create an account, forgot password (opened from the **Sign in** button at the top of every page) |
 | `account.html` | Visitors (optional) | Create an account or sign in; edit or delete your own memories; change password; delete account |
 | `owner.html` | The team | Owners: place/move/unmount the monument, manage the team. Owners and moderators: review queue, reject, forgive addresses, banned words |
 
@@ -37,6 +38,8 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
   Team section of `owner.html`: it makes a one-time code (valid 7 days). The person creates an account,
   opens `owner.html`, and enters the code. Owners can change roles or remove people there. The team always
   keeps at least one owner.
+- **Supabase URL settings**: Authentication > URL Configuration > Site URL should be
+  `https://<your-site>/login.html`, so password-reset and confirmation links open the sign-in page.
 - **Email**: Supabase's built-in email sender only delivers to members of your Supabase organization, so
   turn **Confirm email** off (Authentication > Sign In / Providers > Email) or visitors can't create accounts.
   Password-reset emails need your own email sender (Authentication > Emails > SMTP Settings).

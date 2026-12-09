@@ -166,6 +166,12 @@ export async function signOut() {
   await supabase.auth.signOut();
 }
 
+/** Emails a link to choose a new password; the link opens redirectTo. */
+export async function requestPasswordReset(email, redirectTo) {
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+  if (error) throw error;
+}
+
 export async function changePassword(password) {
   const { error } = await supabase.auth.updateUser({ password });
   if (error) throw error;
@@ -277,6 +283,8 @@ export function friendlyError(err) {
   if (/exceeded the maximum allowed size|Payload too large|413/i.test(msg)) return 'That file is too big (the limit is 50 MB). Reduce polygons or texture sizes in Unreal and export again.';
   if (/row-level security|permission denied|401|403/i.test(msg)) return 'Not allowed. (Some actions need you to sign in.)';
   if (/Invalid login credentials/i.test(msg)) return 'Wrong email or password.';
+  if (/rate limit|over_email_send_rate_limit|For security purposes/i.test(msg)) return 'Too many emails were sent recently. Please wait about an hour and try again.';
+  if (/New password should be different/i.test(msg)) return 'Choose a password you haven’t used for this account before.';
   if (/User already registered/i.test(msg)) return 'There’s already an account with that email. Sign in instead.';
   if (/Password should be/i.test(msg)) return 'Use a longer password (at least 8 characters).';
   if (/not authorized|sending confirmation|Signups not allowed/i.test(msg)) return 'New accounts can’t be created right now. Please try again later.';

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>Sign in · Memory Space</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script>
+    // Read what an email link brought (password reset, magic link, or an expired link)
+    // before the sign-in library tidies the address bar.
+    window.__authLink = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+  </script>
+</head>
+<body>
+  <main class="page">
+    <header id="site-nav"></header>
+
+    <!-- Already signed in -->
+    <section id="already" hidden>
+      <h1>You're signed in</h1>
+      <p class="muted" id="already-who"></p>
+      <div class="signin-choice">
+        <a class="button primary block" id="already-continue" href="account.html">Continue</a>
+        <a class="button block" href="account.html">Your memories &amp; password</a>
+        <a class="button block" id="already-team" href="owner.html" hidden>Team page</a>
+        <button class="block" id="already-signout" type="button">Sign out</button>
+      </div>
+    </section>
+
+    <!-- Sign in / create account -->
+    <section id="form" hidden>
+      <h1 id="form-title">Sign in</h1>
+      <p class="muted" id="form-intro">One sign-in for everyone. <strong>Visitors:</strong> an account is optional and lets you edit or delete your memories later. <strong>Team:</strong> sign in here to open the team page.</p>
+
+      <div class="tabs" role="tablist" style="grid-template-columns: repeat(2, 1fr)">
+        <button class="tab" role="tab" aria-selected="true" data-mode="signin" type="button">Sign in</button>
+        <button class="tab" role="tab" aria-selected="false" data-mode="signup" type="button">Create account</button>
+      </div>
+
+      <label for="email">Email</label>
+      <input type="email" id="email" autocomplete="username" inputmode="email">
+
+      <div id="password-wrap">
+        <label for="password">Password</label>
+        <input type="password" id="password" autocomplete="current-password">
+      </div>
+
+      <div id="confirm-wrap" hidden>
+        <label for="password2">Password again</label>
+        <input type="password" id="password2" autocomplete="new-password">
+        <p class="small muted">At least 8 characters. Your email is never shown with your memories.</p>
+      </div>
+
+      <div id="status" class="status" hidden></div>
+      <button class="primary block" id="submit" type="button" style="margin-top:16px">Sign in</button>
+
+      <p class="small" style="text-align:center;margin-top:14px">
+        <button class="link-button" id="forgot" type="button">Forgot your password?</button>
+      </p>
+      <p class="small muted" id="team-note" style="text-align:center">Joining the team with an invite code? Create an account or sign in, then open the <a href="owner.html">team page</a>.</p>
+    </section>
+
+    <!-- Forgot password -->
+    <section id="reset" hidden>
+      <h1>Reset your password</h1>
+      <p class="muted">Enter your account's email. We'll send a link that lets you choose a new password.</p>
+      <label for="reset-email">Email</label>
+      <input type="email" id="reset-email" autocomplete="username" inputmode="email">
+      <div id="reset-status" class="status" hidden></div>
+      <button class="primary block" id="reset-send" type="button" style="margin-top:16px">Send reset link</button>
+      <p class="small" style="text-align:center;margin-top:14px"><button class="link-button" id="reset-back" type="button">Back to sign in</button></p>
+    </section>
+
+    <!-- New password (after clicking the reset link) -->
+    <section id="newpass" hidden>
+      <h1>Choose a new password</h1>
+      <p class="muted" id="newpass-who"></p>
+      <label for="np1">New password</label>
+      <input type="password" id="np1" autocomplete="new-password">
+      <label for="np2">New password again</label>
+      <input type="password" id="np2" autocomplete="new-password">
+      <div id="newpass-status" class="status" hidden></div>
+      <button class="primary block" id="newpass-save" type="button" style="margin-top:16px">Save new password</button>
+    </section>
+  </main>
+
+  <script type="module" src="js/nav.js"></script>
+  <script type="module" src="js/login.js"></script>
+</body>
+</html>
