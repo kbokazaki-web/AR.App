@@ -1,5 +1,5 @@
 // "Add a memory" page: the QR code points here.
-import { addMemory, preparePhoto, isConfigured, friendlyError } from './backend.js';
+import { addMemory, preparePhoto, isConfigured, friendlyError, currentUser } from './backend.js';
 import { CONFIG } from './config.js';
 
 const $ = (id) => document.getElementById(id);
@@ -40,6 +40,28 @@ const updateTypedCounter = wireCounter('typed-body', 'typed-counter');
 const updateDocCounter = wireCounter('doc-body', 'doc-counter');
 
 if (!isConfigured()) showStatus('Setup needed: add your Supabase URL and key in js/config.js.', 'error');
+
+// ---------------------------------------------------------------------------
+// Optional account: memories added while signed in can be edited or deleted later
+// ---------------------------------------------------------------------------
+let signedInUser = null;
+async function showAccountLine() {
+  if (!isConfigured()) return;
+  signedInUser = await currentUser();
+  const line = $('account-line');
+  line.replaceChildren();
+  if (signedInUser) {
+    line.append(`Signed in as ${signedInUser.email}. You can edit or delete this memory later in `);
+    const a = document.createElement('a'); a.href = 'account.html'; a.textContent = 'Your memories';
+    line.append(a, '. (Your email is never shown.)');
+  } else {
+    line.append('Want to edit or delete it later? ');
+    const a = document.createElement('a'); a.href = 'account.html?next=add.html'; a.textContent = 'Sign in or create an account';
+    line.append(a, ' first. It’s optional.');
+  }
+  line.hidden = false;
+}
+showAccountLine();
 
 // ---------------------------------------------------------------------------
 // Dictation: speech becomes typed words (built into Chrome and Safari). Nothing is recorded.
@@ -199,6 +221,7 @@ $('submit').addEventListener('click', async () => {
         : 'It will appear on the monument after a quick check by the owner.';
       $('done-view').textContent = 'See the monument';
     }
+    $('done-account').hidden = !signedInUser;
     $('form-page').hidden = true;
     $('done-page').hidden = false;
     window.scrollTo(0, 0);

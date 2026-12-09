@@ -4,19 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
-  <title>Owner · Memory Space</title>
+  <title>Team · Memory Space</title>
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body>
   <main class="page">
-    <p class="brand">Memory Space · Owner</p>
+    <p class="brand">Memory Space · Team</p>
 
     <!-- Sign in -->
     <section id="signin">
-      <h1>Owner sign-in</h1>
-      <p class="muted">Only the owner account can mount, move or unmount the monument.</p>
+      <h1>Team sign-in</h1>
+      <p class="muted">For the monument's owners and moderators. Joining the team? <a href="account.html?next=owner.html">Create an account</a> first, then sign in here and enter your invite code.</p>
       <label for="email">Email</label>
       <input type="email" id="email" autocomplete="username">
       <label for="password">Password</label>
@@ -25,15 +25,31 @@
       <button class="primary block" id="signin-button" type="button" style="margin-top:16px">Sign in</button>
     </section>
 
-    <!-- Owner tools -->
+    <!-- Signed in, not on the team yet -->
+    <section id="join" hidden>
+      <h1>Join the team</h1>
+      <p class="muted" id="join-who"></p>
+      <p class="muted">This account isn't on the team. If an owner gave you an invite code, enter it here.</p>
+      <label for="invite-code">Invite code</label>
+      <input type="text" id="invite-code" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <div id="join-status" class="status" hidden></div>
+      <div class="row" style="margin-top:16px">
+        <button class="primary" id="join-button" type="button">Join</button>
+        <button class="signout" type="button">Sign out</button>
+      </div>
+      <p class="small muted"><a href="account.html">Your memories</a></p>
+    </section>
+
+    <!-- Team tools -->
     <section id="tools" hidden>
       <div class="row" style="align-items:center">
         <h1 style="margin:0">Your monument</h1>
-        <button id="signout" type="button" style="flex:0">Sign out</button>
+        <button class="signout" type="button" style="flex:0">Sign out</button>
       </div>
+      <p class="small muted" id="role-line"></p>
       <p class="muted" id="mount-state"></p>
 
-      <div class="card">
+      <div class="card" id="mount-card">
         <h2>Where it stands</h2>
         <p class="small muted">Drag the pin to the exact spot. Satellite view helps. Or stand there and use your current location.</p>
         <div id="map"></div>
@@ -85,7 +101,29 @@
         <button id="save-words" type="button" class="block" style="margin-top:10px">Save word list</button>
       </div>
 
-      <p class="small muted"><a href="view.html">Open the viewer</a> · <a href="add.html">Add page (QR target)</a></p>
+      <div class="card" id="team-card" hidden>
+        <h2>Team</h2>
+        <p class="small muted"><strong>Owners</strong> can do everything here, including moving the monument and managing the team. <strong>Moderators</strong> can review memories, forgive addresses and edit banned words.</p>
+        <div id="team-list"></div>
+
+        <h2 style="margin-top:18px">Invite someone</h2>
+        <label for="invite-label">Who it's for (name or email, just for your list)</label>
+        <input type="text" id="invite-label" maxlength="120" placeholder="e.g. Sam (sam@example.com)">
+        <label for="invite-role">Role</label>
+        <select id="invite-role">
+          <option value="moderator">Moderator</option>
+          <option value="owner">Owner</option>
+        </select>
+        <div id="invite-status" class="status" hidden></div>
+        <button id="create-invite" type="button" class="block" style="margin-top:10px">Create invite code</button>
+        <div id="invite-result" hidden>
+          <div class="code-box" id="invite-code-text"></div>
+          <button id="copy-invite" type="button" class="block">Copy invite message</button>
+          <p class="small muted">Shown only once and works once, for 7 days. Send it privately. They create an account on <a href="account.html">the account page</a> (or sign in), then open this team page and enter the code.</p>
+        </div>
+      </div>
+
+      <p class="small muted"><a href="view.html">Open the viewer</a> · <a href="add.html">Add page (QR target)</a> · <a href="account.html">Your account &amp; password</a></p>
     </section>
   </main>
 

@@ -1,51 +1,46 @@
 -- ===========================================================================
 -- Memory Space: Supabase database setup
 --
--- 1. Supabase > Authentication > Users > Add user: create YOUR owner login
---    (email + password, tick "Auto confirm").
--- 2. Replace OWNER_EMAIL below (one place, inside owner_email()) with that email.
+-- 1. Supabase > Authentication > Users > Add user > Create new user: make YOUR
+--    login (email + password, tick "Auto confirm user").
+-- 2. Replace OWNER_EMAIL below (one place, in "The first owner") with that email.
 -- 3. Supabase > SQL Editor > New query: paste this whole file and Run.
+-- 4. Authentication > Sign In / Providers > Email: keep "Allow new users to sign
+--    up" ON (visitors can make accounts) and turn "Confirm email" OFF, unless you
+--    have set up your own email sender (custom SMTP).
 --
 -- Safe to run again: it only adds what's missing and refreshes the rules and
 -- functions. It never deletes memories.
+--
+-- Who is who:
+--   Visitors        anyone; can add and report memories.
+--   Accounts        optional visitor logins; can edit or delete their own memories.
+--   Team moderator  reviews memories, strikes, banned words.
+--   Team owner      everything a moderator can, plus mount/move the monument
+--                   and manage the team. Team members join with an invite code.
 -- ===========================================================================
 
 
 -- ---------------------------------------------------------------------------
--- The owner (the only account that can mount/move the monument and moderate)
--- ---------------------------------------------------------------------------
-create or replace function public.owner_email()
-returns text language sql immutable set search_path = '' as $$
-  select lower('OWNER_EMAIL');   -- <<< put your owner login email here
-$$;
-
-create or replace function public.is_owner()
-returns boolean language sql stable set search_path = '' as $$
-  select coalesce(lower(auth.jwt() ->> 'email'), '') = public.owner_email()
-     and public.owner_email() <> lower('OWNER_EMAIL');
-$$;
-
-
--- ---------------------------------------------------------------------------
--- Private settings: the salt used to scramble network addresses
--- (addresses are never stored as-is, only as a salted hash)
+-- Private area (not reachable through the website's API)
 -- ---------------------------------------------------------------------------
 create schema if not exists private;
 revoke all on schema private from public, anon, authenticated;
 
+-- Salt used to scramble network addresses (they're never stored as-is)
 create table if not exists private.settings (
   id   int primary key default 1 check (id = 1),
   salt text not null default encode(sha256(gen_random_uuid()::text::bytea), 'hex')
 );
 insert into private.settings (id) values (1) on conflict (id) do nothing;
 
--- Who posted each memory (private; used for strikes when a memory is rejected)
+-- Who posted each memory (for strikes when a memory is rejected)
 create table if not exists private.memory_posters (
   memory_id bigint primary key,
   ip_hash   text not null
 );
 
--- Recent posts, for the 10-per-hour limit
+-- Recent actions, for rate limits (posts, invite-code attempts)
 create table if not exists private.post_log (
   id         bigint generated always as identity primary key,
   ip_hash    text not null,
@@ -60,6 +55,18 @@ create table if not exists private.memory_reports (
   reason     text,
   created_at timestamptz not null default now(),
   primary key (memory_id, ip_hash)
+);
+
+-- The team. A row is an invite until someone joins with its code (then user_id is set).
+create table if not exists private.team (
+  id             bigint generated always as identity primary key,
+  label          text not null check (char_length(label) between 1 and 120),  -- name or email, for your reference
+  role           text not null check (role in ('owner', 'moderator')),
+  user_id        uuid unique references auth.users (id) on delete cascade,
+  invite_hash    text unique,
+  invite_expires timestamptz,
+  added_at       timestamptz not null default now(),
+  added_by       uuid
 );
 
 -- The caller's scrambled network address
@@ -112,7 +119,11 @@ create table if not exists public.memories (
   created_at       timestamptz not null default now(),
   approved_at      timestamptz
 );
+-- The account that posted it (empty for memories posted without signing in)
+alter table public.memories add column if not exists user_id uuid references auth.users (id) on delete set null;
+alter table public.memories add column if not exists edited_at timestamptz;
 create index if not exists memories_status_slot on public.memories (status, slot_index);
+create index if not exists memories_user on public.memories (user_id);
 
 -- Addresses with strikes (2 = always reviewed, 4 = blocked)
 create table if not exists public.poster_addresses (
@@ -121,10 +132,84 @@ create table if not exists public.poster_addresses (
   last_strike_at timestamptz
 );
 
--- Owner-editable word list (lower case)
+-- Team-editable word list (lower case)
 create table if not exists public.banned_words (
   word text primary key check (char_length(word) between 2 and 60)
 );
+
+
+-- ---------------------------------------------------------------------------
+-- Shared checks and roles
+-- ---------------------------------------------------------------------------
+
+-- Text checks used when adding and editing: banned words, emails, links, phone numbers
+create or replace function private.text_is_flagged(p_text text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+           select 1 from public.banned_words w
+           where lower(p_text) ~ ('\m' || regexp_replace(w.word, '([.^$*+?()\[\]{}|\\-])', '\\\1', 'g') || '\M'))
+      or lower(p_text) ~ '[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}'   -- email address
+      or lower(p_text) ~ '(https?://|www\.)'                          -- link
+      or p_text ~ '\+?[0-9][0-9 ().-]{7,}[0-9]';                      -- phone number
+$$;
+
+create or replace function public.my_role()
+returns text language sql stable security definer set search_path = '' as $$
+  select role from private.team where user_id = auth.uid();
+$$;
+
+create or replace function public.is_owner()
+returns boolean language sql stable set search_path = '' as $$
+  select coalesce(public.my_role() = 'owner', false);
+$$;
+
+create or replace function public.is_staff()
+returns boolean language sql stable set search_path = '' as $$
+  select public.my_role() is not null;
+$$;
+
+-- Never leave the monument without an owner
+create or replace function private.keep_an_owner()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if old.role = 'owner' and old.user_id is not null
+     and (tg_op = 'DELETE' or new.role <> 'owner' or new.user_id is distinct from old.user_id)
+     and not exists (select 1 from private.team t
+                     where t.role = 'owner' and t.user_id is not null and t.id <> old.id) then
+    raise exception 'The team needs at least one owner. Make someone else an owner first.';
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end;
+$$;
+drop trigger if exists keep_an_owner on private.team;
+create trigger keep_an_owner before update or delete on private.team
+  for each row execute function private.keep_an_owner();
+
+
+-- ---------------------------------------------------------------------------
+-- The first owner
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_email text := lower(trim('OWNER_EMAIL'));   -- <<< put your owner login email here
+  v_uid   uuid;
+begin
+  if exists (select 1 from private.team where role = 'owner' and user_id is not null) then
+    return;  -- already set up
+  end if;
+  if v_email = lower('OWNER' || '_EMAIL') then
+    raise exception 'Replace OWNER_EMAIL (in the "The first owner" section of this file) with your owner login email, then run it again.';
+  end if;
+  select id into v_uid from auth.users where lower(email) = v_email;
+  if v_uid is null then
+    raise exception 'No login found for %. Create it first in Authentication > Users > Add user.', v_email;
+  end if;
+  insert into private.team (label, role, user_id) values (v_email, 'owner', v_uid);
+end;
+$$;
+
+-- Older versions of this file used a single owner email
+drop function if exists public.owner_email();
 
 
 -- ---------------------------------------------------------------------------
@@ -137,8 +222,13 @@ alter table public.banned_words     enable row level security;
 
 grant select on public.statue to anon, authenticated;
 grant update on public.statue to authenticated;
-grant select on public.memories to anon, authenticated;
-grant update, delete on public.memories to authenticated;
+
+-- Visitors who aren't signed in only see the public columns (not which account posted it)
+revoke select on public.memories from anon;
+grant select (id, slot_index, status, format, title, body, author_name, image_path,
+              source_file_name, created_at) on public.memories to anon;
+grant select, update, delete on public.memories to authenticated;
+
 grant select, update on public.poster_addresses to authenticated;
 grant select, insert, delete on public.banned_words to authenticated;
 
@@ -149,30 +239,41 @@ create policy "statue: owner updates"  on public.statue for update to authentica
   using (public.is_owner()) with check (public.is_owner() and id = 1);
 
 drop policy if exists "memories: everyone reads approved" on public.memories;
+drop policy if exists "memories: authors read own"        on public.memories;
 drop policy if exists "memories: owner reads all"         on public.memories;
 drop policy if exists "memories: owner updates"           on public.memories;
 drop policy if exists "memories: owner deletes"           on public.memories;
+drop policy if exists "memories: team reads all"          on public.memories;
+drop policy if exists "memories: team updates"            on public.memories;
+drop policy if exists "memories: team deletes"            on public.memories;
 create policy "memories: everyone reads approved" on public.memories for select using (status = 'approved');
-create policy "memories: owner reads all" on public.memories for select to authenticated using (public.is_owner());
-create policy "memories: owner updates"   on public.memories for update to authenticated using (public.is_owner()) with check (public.is_owner());
-create policy "memories: owner deletes"   on public.memories for delete to authenticated using (public.is_owner());
--- No insert policy: visitors add memories only through add_memory() below, which runs the checks.
+create policy "memories: authors read own" on public.memories for select to authenticated using (user_id = (select auth.uid()));
+create policy "memories: team reads all"   on public.memories for select to authenticated using (public.is_staff());
+create policy "memories: team updates"     on public.memories for update to authenticated using (public.is_staff()) with check (public.is_staff());
+create policy "memories: team deletes"     on public.memories for delete to authenticated using (public.is_staff());
+-- No insert policy: memories are added and edited only through the functions below, which run the checks.
 
 drop policy if exists "addresses: owner reads"   on public.poster_addresses;
 drop policy if exists "addresses: owner updates" on public.poster_addresses;
-create policy "addresses: owner reads"   on public.poster_addresses for select to authenticated using (public.is_owner());
-create policy "addresses: owner updates" on public.poster_addresses for update to authenticated using (public.is_owner()) with check (public.is_owner());
+drop policy if exists "addresses: team reads"    on public.poster_addresses;
+drop policy if exists "addresses: team updates"  on public.poster_addresses;
+create policy "addresses: team reads"   on public.poster_addresses for select to authenticated using (public.is_staff());
+create policy "addresses: team updates" on public.poster_addresses for update to authenticated using (public.is_staff()) with check (public.is_staff());
 
 drop policy if exists "words: owner reads"   on public.banned_words;
 drop policy if exists "words: owner inserts" on public.banned_words;
 drop policy if exists "words: owner deletes" on public.banned_words;
-create policy "words: owner reads"   on public.banned_words for select to authenticated using (public.is_owner());
-create policy "words: owner inserts" on public.banned_words for insert to authenticated with check (public.is_owner());
-create policy "words: owner deletes" on public.banned_words for delete to authenticated using (public.is_owner());
+drop policy if exists "words: team reads"    on public.banned_words;
+drop policy if exists "words: team inserts"  on public.banned_words;
+drop policy if exists "words: team deletes"  on public.banned_words;
+create policy "words: team reads"   on public.banned_words for select to authenticated using (public.is_staff());
+create policy "words: team inserts" on public.banned_words for insert to authenticated with check (public.is_staff());
+create policy "words: team deletes" on public.banned_words for delete to authenticated using (public.is_staff());
 
 
 -- ---------------------------------------------------------------------------
 -- Visitors: add a memory. Returns 'approved' or 'pending'.
+-- If the visitor is signed in, the memory is linked to their account.
 -- Errors start with BLOCKED: / RATE: / TOO_LONG: (the site shows the text after it).
 -- ---------------------------------------------------------------------------
 create or replace function public.add_memory(
@@ -188,7 +289,6 @@ declare
   v_hash    text := private.caller_hash();
   v_strikes int;
   v_recent  int;
-  v_text    text;
   v_reasons text[] := '{}';
   v_status  text;
   v_id      bigint;
@@ -212,30 +312,21 @@ begin
   select count(*) into v_recent from private.post_log where ip_hash = v_hash and created_at > now() - interval '1 hour';
   if v_recent >= 10 then raise exception 'RATE: You’ve added a lot of memories this hour. Please try again later.'; end if;
 
-  -- Reasons to hold for review
   if p_image_path is not null then v_reasons := array_append(v_reasons, 'photo'); end if;
-
-  v_text := lower(p_title || ' ' || p_body || ' ' || coalesce(p_author_name, ''));
-  if exists (
-       select 1 from public.banned_words w
-       where v_text ~ ('\m' || regexp_replace(w.word, '([.^$*+?()\[\]{}|\\-])', '\\\1', 'g') || '\M'))
-     or v_text ~ '[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}'          -- email address
-     or v_text ~ '(https?://|www\.)'                                 -- link
-     or v_text ~ '\+?[0-9][0-9 ().-]{7,}[0-9]'                       -- phone number
-  then
+  if private.text_is_flagged(p_title || ' ' || p_body || ' ' || coalesce(p_author_name, '')) then
     v_reasons := array_append(v_reasons, 'words');
   end if;
-
   if v_strikes >= 2 then v_reasons := array_append(v_reasons, 'address'); end if;
 
   v_status := case when cardinality(v_reasons) = 0 then 'approved' else 'pending' end;
 
   insert into public.memories (status, format, title, body, author_name, image_path, source_file_name,
-                               review_reason, slot_index, approved_at)
+                               review_reason, slot_index, approved_at, user_id)
   values (v_status, p_format, p_title, p_body, p_author_name, p_image_path, left(p_source_file_name, 200),
           nullif(array_to_string(v_reasons, ','), ''),
           case when v_status = 'approved' then nextval('public.memory_slot_seq') end,
-          case when v_status = 'approved' then now() end)
+          case when v_status = 'approved' then now() end,
+          auth.uid())
   returning id into v_id;
 
   insert into private.memory_posters (memory_id, ip_hash) values (v_id, v_hash);
@@ -281,13 +372,96 @@ $$;
 
 
 -- ---------------------------------------------------------------------------
--- Owner: approve (keeps an existing slot, otherwise gives the next one)
+-- Accounts: edit or delete your own memories
 -- ---------------------------------------------------------------------------
+
+-- Edit the words of your memory. The same checks run again: a clean edit of a
+-- memory that's on the monument stays on; anything flagged waits for review.
+-- Returns the memory's status afterwards: 'approved' or 'pending'.
+create or replace function public.edit_my_memory(
+  p_memory_id bigint,
+  p_title text,
+  p_body text,
+  p_author_name text default null
+) returns text
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_mem    public.memories;
+  v_status text;
+  v_reason text;
+begin
+  if auth.uid() is null then raise exception 'Sign in to edit your memories.'; end if;
+  select * into v_mem from public.memories where id = p_memory_id and user_id = auth.uid();
+  if not found then raise exception 'That memory isn’t yours, or it no longer exists.'; end if;
+
+  p_title       := coalesce(trim(p_title), '');
+  p_body        := coalesce(trim(p_body), '');
+  p_author_name := nullif(trim(p_author_name), '');
+  if p_body = '' then raise exception 'Write something first.'; end if;
+  if char_length(p_body) > 2000 then raise exception 'TOO_LONG: Please shorten your memory to 2,000 characters.'; end if;
+  if char_length(p_title) > 120 then raise exception 'TOO_LONG: Please shorten the title to 120 characters.'; end if;
+  if char_length(coalesce(p_author_name, '')) > 40 then raise exception 'TOO_LONG: Please shorten the name to 40 characters.'; end if;
+
+  v_status := v_mem.status;
+  v_reason := v_mem.review_reason;
+  if private.text_is_flagged(p_title || ' ' || p_body || ' ' || coalesce(p_author_name, '')) then
+    v_status := 'pending';
+    if coalesce(v_reason, '') !~ '(^|,)words(,|$)' then
+      v_reason := concat_ws(',', nullif(v_reason, ''), 'words');
+    end if;
+  end if;
+
+  update public.memories
+     set title = p_title, body = p_body, author_name = p_author_name,
+         status = v_status, review_reason = v_reason, edited_at = now()
+   where id = p_memory_id;
+
+  return v_status;
+end;
+$$;
+
+-- Delete one of your memories for good. (The website deletes its photo first.)
+create or replace function public.delete_my_memory(p_memory_id bigint)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Sign in to delete your memories.'; end if;
+  if not exists (select 1 from public.memories where id = p_memory_id and user_id = auth.uid()) then
+    raise exception 'That memory isn’t yours, or it no longer exists.';
+  end if;
+  delete from private.memory_reports where memory_id = p_memory_id;
+  delete from private.memory_posters where memory_id = p_memory_id;
+  delete from public.memories        where id = p_memory_id;
+end;
+$$;
+
+-- Delete your account and all your memories. (The website deletes their photos first.)
+create or replace function public.delete_my_account()
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'Sign in first.'; end if;
+  delete from private.memory_reports where memory_id in (select id from public.memories where user_id = v_uid);
+  delete from private.memory_posters where memory_id in (select id from public.memories where user_id = v_uid);
+  delete from public.memories where user_id = v_uid;
+  delete from private.team where user_id = v_uid;   -- refused if you're the last owner
+  delete from auth.users where id = v_uid;
+end;
+$$;
+
+
+-- ---------------------------------------------------------------------------
+-- Team: moderation (owners and moderators)
+-- ---------------------------------------------------------------------------
+
+-- Approve (keeps an existing slot, otherwise gives the next one)
 create or replace function public.approve_memory(p_memory_id bigint)
 returns void
 language plpgsql volatile security definer set search_path = '' as $$
 begin
-  if not public.is_owner() then raise exception 'Only the owner can do that.'; end if;
+  if not public.is_staff() then raise exception 'Only the team can do that.'; end if;
 
   delete from private.memory_reports where memory_id = p_memory_id;
   update public.memories
@@ -300,18 +474,15 @@ begin
 end;
 $$;
 
-
--- ---------------------------------------------------------------------------
--- Owner: reject = delete permanently + 1 strike for the posting address.
+-- Reject = delete permanently + 1 strike for the posting address.
 -- (The website deletes the photo file first.)
--- ---------------------------------------------------------------------------
 create or replace function public.reject_memory(p_memory_id bigint)
 returns void
 language plpgsql volatile security definer set search_path = '' as $$
 declare
   v_hash text;
 begin
-  if not public.is_owner() then raise exception 'Only the owner can do that.'; end if;
+  if not public.is_staff() then raise exception 'Only the team can do that.'; end if;
 
   select ip_hash into v_hash from private.memory_posters where memory_id = p_memory_id;
   if v_hash is not null then
@@ -327,32 +498,157 @@ begin
 end;
 $$;
 
-revoke all on function public.add_memory(text, text, text, text, text, text) from public;
-revoke all on function public.report_memory(bigint, text)                   from public;
-revoke all on function public.approve_memory(bigint)                        from public;
-revoke all on function public.reject_memory(bigint)                         from public;
-grant execute on function public.add_memory(text, text, text, text, text, text) to anon, authenticated;
-grant execute on function public.report_memory(bigint, text)                   to anon, authenticated;
-grant execute on function public.approve_memory(bigint)                        to authenticated;
-grant execute on function public.reject_memory(bigint)                         to authenticated;
--- Supabase also grants new functions to anon directly; owner actions shouldn't be callable signed-out.
-revoke execute on function public.approve_memory(bigint) from anon;
-revoke execute on function public.reject_memory(bigint)  from anon;
+
+-- ---------------------------------------------------------------------------
+-- Team: membership (owners manage; anyone signed in can join with a code)
+-- ---------------------------------------------------------------------------
+
+-- The team list, for owners
+create or replace function public.team_overview()
+returns table (id bigint, label text, role text, joined boolean, account_email text,
+               last_sign_in_at timestamptz, invite_expires timestamptz, added_at timestamptz, is_me boolean)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.is_owner() then raise exception 'Only owners can see the team.'; end if;
+  return query
+    select t.id, t.label, t.role, t.user_id is not null, u.email::text, u.last_sign_in_at,
+           t.invite_expires, t.added_at, coalesce(t.user_id = auth.uid(), false)
+      from private.team t
+      left join auth.users u on u.id = t.user_id
+     order by (t.user_id is null), t.role, t.added_at;
+end;
+$$;
+
+-- Create an invite. Returns the code to give to the person (shown once).
+create or replace function public.create_team_invite(p_label text, p_role text)
+returns text
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_raw  text := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12));
+begin
+  if not public.is_owner() then raise exception 'Only owners can invite people.'; end if;
+  p_label := trim(coalesce(p_label, ''));
+  if p_label = '' then raise exception 'Add a name or email so you know who the invite is for.'; end if;
+  if p_role not in ('owner', 'moderator') then raise exception 'Choose owner or moderator.'; end if;
+  insert into private.team (label, role, invite_hash, invite_expires, added_by)
+  values (left(p_label, 120), p_role, encode(sha256(convert_to(v_raw, 'UTF8')), 'hex'), now() + interval '7 days', auth.uid());
+  return substr(v_raw, 1, 4) || '-' || substr(v_raw, 5, 4) || '-' || substr(v_raw, 9, 4);
+end;
+$$;
+
+-- Join the team with an invite code (while signed in). Returns your new role.
+create or replace function public.join_team(p_code text)
+returns text
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_uid  uuid := auth.uid();
+  v_key  text := 'join:' || coalesce(auth.uid()::text, '');
+  v_hash text := encode(sha256(convert_to(upper(regexp_replace(coalesce(p_code, ''), '[^0-9A-Za-z]', '', 'g')), 'UTF8')), 'hex');
+  v_row  private.team;
+begin
+  if v_uid is null then raise exception 'Sign in first, then enter your code.'; end if;
+  if exists (select 1 from private.team where user_id = v_uid) then
+    raise exception 'This account is already on the team.';
+  end if;
+  if (select count(*) from private.post_log where ip_hash = v_key and created_at > now() - interval '1 hour') >= 10 then
+    raise exception 'RATE: Too many tries. Please wait an hour and try again.';
+  end if;
+  insert into private.post_log (ip_hash) values (v_key);
+
+  select * into v_row from private.team
+   where invite_hash = v_hash and user_id is null and invite_expires > now();
+  if not found then raise exception 'That code isn’t valid or has expired. Ask an owner for a new one.'; end if;
+
+  update private.team set user_id = v_uid, invite_hash = null, invite_expires = null where id = v_row.id;
+  return v_row.role;
+end;
+$$;
+
+-- Change someone's role
+create or replace function public.set_team_role(p_id bigint, p_role text)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if not public.is_owner() then raise exception 'Only owners can change roles.'; end if;
+  if p_role not in ('owner', 'moderator') then raise exception 'Choose owner or moderator.'; end if;
+  update private.team set role = p_role where id = p_id;
+end;
+$$;
+
+-- Remove someone (or cancel an invite). Their visitor account stays.
+create or replace function public.remove_team_member(p_id bigint)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if not public.is_owner() then raise exception 'Only owners can remove people.'; end if;
+  delete from private.team where id = p_id;
+end;
+$$;
 
 
 -- ---------------------------------------------------------------------------
--- Photo storage: private bucket. Visitors can upload; anyone can view photos
--- of approved memories (via short-lived links); the owner sees and deletes all.
+-- Who can call which function
+-- (Supabase grants new functions to everyone; tighten that here.)
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  f text;
+begin
+  foreach f in array array[
+    'public.add_memory(text, text, text, text, text, text)',
+    'public.report_memory(bigint, text)',
+    'public.edit_my_memory(bigint, text, text, text)',
+    'public.delete_my_memory(bigint)',
+    'public.delete_my_account()',
+    'public.approve_memory(bigint)',
+    'public.reject_memory(bigint)',
+    'public.team_overview()',
+    'public.create_team_invite(text, text)',
+    'public.join_team(text)',
+    'public.set_team_role(bigint, text)',
+    'public.remove_team_member(bigint)',
+    'public.my_role()'
+  ] loop
+    execute format('revoke all on function %s from public, anon, authenticated', f);
+  end loop;
+end;
+$$;
+
+-- Visitors (signed in or not)
+grant execute on function public.add_memory(text, text, text, text, text, text) to anon, authenticated;
+grant execute on function public.report_memory(bigint, text)                   to anon, authenticated;
+-- Signed-in accounts (each function checks who you are)
+grant execute on function public.my_role()                                     to authenticated;
+grant execute on function public.edit_my_memory(bigint, text, text, text)      to authenticated;
+grant execute on function public.delete_my_memory(bigint)                      to authenticated;
+grant execute on function public.delete_my_account()                           to authenticated;
+grant execute on function public.join_team(text)                               to authenticated;
+grant execute on function public.approve_memory(bigint)                        to authenticated;
+grant execute on function public.reject_memory(bigint)                         to authenticated;
+grant execute on function public.team_overview()                               to authenticated;
+grant execute on function public.create_team_invite(text, text)                to authenticated;
+grant execute on function public.set_team_role(bigint, text)                   to authenticated;
+grant execute on function public.remove_team_member(bigint)                    to authenticated;
+
+
+-- ---------------------------------------------------------------------------
+-- Photo storage: private bucket. Visitors can upload; anyone can view photos of
+-- approved memories (via short-lived links); authors see and delete their own;
+-- the team sees and deletes all.
 -- ---------------------------------------------------------------------------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('memory-images', 'memory-images', false, 5242880, array['image/jpeg'])
 on conflict (id) do update
   set public = false, file_size_limit = 5242880, allowed_mime_types = array['image/jpeg'];
 
-drop policy if exists "memory-images: visitors upload"        on storage.objects;
-drop policy if exists "memory-images: view approved"          on storage.objects;
-drop policy if exists "memory-images: owner views all"        on storage.objects;
-drop policy if exists "memory-images: owner deletes"          on storage.objects;
+drop policy if exists "memory-images: visitors upload"    on storage.objects;
+drop policy if exists "memory-images: view approved"      on storage.objects;
+drop policy if exists "memory-images: owner views all"    on storage.objects;
+drop policy if exists "memory-images: owner deletes"      on storage.objects;
+drop policy if exists "memory-images: authors view own"   on storage.objects;
+drop policy if exists "memory-images: authors delete own" on storage.objects;
+drop policy if exists "memory-images: team views all"     on storage.objects;
+drop policy if exists "memory-images: team deletes"       on storage.objects;
 
 create policy "memory-images: visitors upload" on storage.objects for insert to anon, authenticated
   with check (bucket_id = 'memory-images' and name ~ '^img/[0-9a-f-]{36}\.jpg$');
@@ -361,11 +657,19 @@ create policy "memory-images: view approved" on storage.objects for select to an
   using (bucket_id = 'memory-images'
          and exists (select 1 from public.memories m where m.image_path = name and m.status = 'approved'));
 
-create policy "memory-images: owner views all" on storage.objects for select to authenticated
-  using (bucket_id = 'memory-images' and public.is_owner());
+create policy "memory-images: authors view own" on storage.objects for select to authenticated
+  using (bucket_id = 'memory-images'
+         and exists (select 1 from public.memories m where m.image_path = name and m.user_id = (select auth.uid())));
 
-create policy "memory-images: owner deletes" on storage.objects for delete to authenticated
-  using (bucket_id = 'memory-images' and public.is_owner());
+create policy "memory-images: authors delete own" on storage.objects for delete to authenticated
+  using (bucket_id = 'memory-images'
+         and exists (select 1 from public.memories m where m.image_path = name and m.user_id = (select auth.uid())));
+
+create policy "memory-images: team views all" on storage.objects for select to authenticated
+  using (bucket_id = 'memory-images' and public.is_staff());
+
+create policy "memory-images: team deletes" on storage.objects for delete to authenticated
+  using (bucket_id = 'memory-images' and public.is_staff());
 
 
 -- Quick check: should return one row with mounted = false the first time.

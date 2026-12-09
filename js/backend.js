@@ -132,11 +132,87 @@ export async function rejectMemory(memory) {
   if (error) throw error;
 }
 
+// ---------------------------------------------------------------------------
+// Accounts (optional for visitors; the team signs in with these too)
+// ---------------------------------------------------------------------------
+
+/** The signed-in user, or null. */
+export async function currentUser() {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.user ?? null;
+}
+
+/** 'owner', 'moderator' or null (not on the team / not signed in). */
+export async function myRole() {
+  if (!(await currentUser())) return null;
+  const { data, error } = await supabase.rpc('my_role');
+  if (error) return null;
+  return data;
+}
+
+export async function signUp(email, password) {
+  const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
+  if (error) throw error;
+  return data; // data.session is empty if the project asks people to confirm their email first
+}
+
+export async function signIn(email, password) {
+  const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+  if (error) throw error;
+}
+
+export async function signOut() {
+  await supabase.auth.signOut();
+}
+
+export async function changePassword(password) {
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) throw error;
+}
+
+/** Your own memories, newest first, including ones waiting for review. */
+export async function fetchMyMemories() {
+  const user = await currentUser();
+  if (!user) return [];
+  const { data, error } = await supabase.from('memories').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+/** Returns 'approved' or 'pending' (flagged edits wait for review). */
+export async function editMyMemory(id, { title, body, authorName }) {
+  const { data, error } = await supabase.rpc('edit_my_memory', {
+    p_memory_id: id, p_title: (title || '').trim(), p_body: (body || '').trim(), p_author_name: (authorName || '').trim() || null,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteMyMemory(memory) {
+  if (memory.image_path) await supabase.storage.from(PHOTO_BUCKET).remove([memory.image_path]);
+  const { error } = await supabase.rpc('delete_my_memory', { p_memory_id: memory.id });
+  if (error) throw error;
+}
+
+/** Deletes your memories (and their photos) and your account. */
+export async function deleteMyAccount() {
+  const mine = await fetchMyMemories();
+  const photos = mine.map((m) => m.image_path).filter(Boolean);
+  if (photos.length) await supabase.storage.from(PHOTO_BUCKET).remove(photos);
+  const { error } = await supabase.rpc('delete_my_account');
+  if (error) throw error;
+  await supabase.auth.signOut({ scope: 'local' });
+}
+
 export function friendlyError(err) {
   const msg = (err && (err.message || err.error_description)) || String(err);
   const coded = msg.match(/^(BLOCKED|RATE|TOO_LONG):\s*(.*)$/);
   if (coded) return coded[2];
   if (/Failed to fetch|NetworkError|network/i.test(msg)) return 'No connection. Check your internet and try again.';
-  if (/row-level security|permission|not allowed|Only the owner|401|403/i.test(msg)) return 'Not allowed. (Owner actions need you to sign in.)';
+  if (/row-level security|permission denied|401|403/i.test(msg)) return 'Not allowed. (Some actions need you to sign in.)';
+  if (/Invalid login credentials/i.test(msg)) return 'Wrong email or password.';
+  if (/User already registered/i.test(msg)) return 'There’s already an account with that email. Sign in instead.';
+  if (/Password should be/i.test(msg)) return 'Use a longer password (at least 8 characters).';
+  if (/not authorized|sending confirmation|Signups not allowed/i.test(msg)) return 'New accounts can’t be created right now. Please try again later.';
   return msg;
 }

@@ -1,5 +1,6 @@
-// Owner page: mount / move / unmount the monument, and moderate memories.
-import { supabase, fetchStatue, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl } from './backend.js';
+// Team page. Owners: mount / move / unmount the monument, moderate, manage the team.
+// Moderators: moderate only. Signed-in accounts that aren't on the team can join with an invite code.
+import { supabase, fetchStatue, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl, myRole, currentUser, signIn, signOut } from './backend.js';
 import { compassText, moveByMeters } from './geo.js';
 import { openReader, closeReader, formatDate, el } from './reader.js';
 
@@ -7,6 +8,7 @@ const $ = (id) => document.getElementById(id);
 const L = window.L; // Leaflet (loaded by owner.html)
 
 let statue = null;
+let role = null;
 let map = null;
 let marker = null;
 let facingLine = null;
@@ -22,23 +24,38 @@ function status(id, text, kind = '') {
 // Sign in / out (the session is remembered by the browser)
 // ---------------------------------------------------------------------------
 async function showForSession() {
-  const { data } = await supabase.auth.getSession();
-  const signedIn = Boolean(data.session);
-  $('signin').hidden = signedIn;
-  $('tools').hidden = !signedIn;
-  if (signedIn) await loadTools();
+  const user = isConfigured() ? await currentUser() : null;
+  role = user ? await myRole() : null;
+  $('signin').hidden = Boolean(user);
+  $('join').hidden = !(user && !role);
+  $('tools').hidden = !role;
+  if (user && !role) $('join-who').textContent = `Signed in as ${user.email}.`;
+  if (role) await loadTools(user);
 }
 
 $('signin-button').addEventListener('click', async () => {
   status('signin-status', '');
   if (!isConfigured()) { status('signin-status', 'Setup needed: add your Supabase URL and key in js/config.js.', 'error'); return; }
-  const { error } = await supabase.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
-  if (error) { status('signin-status', 'Wrong email or password.', 'error'); return; }
+  try {
+    await signIn($('email').value, $('password').value);
+  } catch (err) {
+    status('signin-status', friendlyError(err), 'error');
+    return;
+  }
   showForSession();
 });
 
-$('signout').addEventListener('click', async () => {
-  await supabase.auth.signOut();
+document.querySelectorAll('.signout').forEach((b) => b.addEventListener('click', async () => {
+  await signOut();
+  location.reload();
+}));
+
+$('join-button').addEventListener('click', async () => {
+  status('join-status', '');
+  const code = $('invite-code').value.trim();
+  if (!code) { status('join-status', 'Enter the code an owner gave you.', 'error'); return; }
+  const { error } = await supabase.rpc('join_team', { p_code: code });
+  if (error) { status('join-status', friendlyError(error), 'error'); return; }
   showForSession();
 });
 
@@ -103,7 +120,7 @@ async function saveStatue(changes, successText) {
     .eq('id', 1)
     .select();
   if (error) { status('save-status', friendlyError(error), 'error'); return; }
-  if (!data || data.length === 0) { status('save-status', 'This account isn’t the monument owner (check OWNER_EMAIL in the SQL).', 'error'); return; }
+  if (!data || data.length === 0) { status('save-status', 'Only owners can move the monument.', 'error'); return; }
   statue = data[0];
   renderMountState();
   status('save-status', successText, 'ok');
@@ -130,7 +147,7 @@ $('unmount').addEventListener('click', () => {
 function renderMountState() {
   $('mount-state').textContent = statue?.mounted
     ? `Mounted at ${statue.latitude.toFixed(5)}, ${statue.longitude.toFixed(5)}, facing ${compassText(statue.heading_deg)}.`
-    : 'Not mounted. Place the pin and tap “Mount it here”.';
+    : (role === 'owner' ? 'Not mounted. Place the pin and tap “Mount it here”.' : 'Not mounted yet. An owner places it.');
   $('save').textContent = statue?.mounted ? 'Move it here' : 'Mount it here';
 }
 
@@ -266,9 +283,99 @@ $('save-words').addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------------------
+// Team (owners only)
+// ---------------------------------------------------------------------------
+const ROLE_NAME = { owner: 'Owner', moderator: 'Moderator' };
+
+function teamRow(member) {
+  const row = el('div', 'memory-row');
+  const info = el('div', 'grow');
+  info.appendChild(el('p', null, `${member.label}${member.is_me ? ' (you)' : ''}`));
+  let detail;
+  if (member.joined) {
+    detail = `${ROLE_NAME[member.role]} · ${member.account_email || 'account'}${member.last_sign_in_at ? ` · last signed in ${formatDate(member.last_sign_in_at)}` : ''}`;
+  } else if (new Date(member.invite_expires) > new Date()) {
+    detail = `${ROLE_NAME[member.role]} · invite not used yet (until ${formatDate(member.invite_expires)})`;
+  } else {
+    detail = `${ROLE_NAME[member.role]} · invite expired`;
+  }
+  info.appendChild(el('p', 'small muted', detail));
+  row.appendChild(info);
+
+  if (member.joined) {
+    const other = member.role === 'owner' ? 'moderator' : 'owner';
+    const swap = el('button', null, `Make ${ROLE_NAME[other].toLowerCase()}`);
+    swap.type = 'button';
+    swap.addEventListener('click', async () => {
+      if (member.is_me && other === 'moderator' && !confirm('Make yourself a moderator? You will no longer be able to move the monument or manage the team.')) return;
+      swap.disabled = true;
+      const { error } = await supabase.rpc('set_team_role', { p_id: member.id, p_role: other });
+      if (error) { alert(friendlyError(error)); swap.disabled = false; return; }
+      if (member.is_me) { location.reload(); return; }
+      loadTeam();
+    });
+    row.appendChild(swap);
+  }
+
+  const remove = el('button', 'danger', member.joined ? 'Remove' : 'Cancel invite');
+  remove.type = 'button';
+  remove.addEventListener('click', async () => {
+    const question = member.is_me
+      ? 'Remove yourself from the team? You will lose access to this page.'
+      : member.joined ? `Remove ${member.label} from the team? Their account stays, but they lose access to this page.` : `Cancel the invite for ${member.label}?`;
+    if (!confirm(question)) return;
+    remove.disabled = true;
+    const { error } = await supabase.rpc('remove_team_member', { p_id: member.id });
+    if (error) { alert(friendlyError(error)); remove.disabled = false; return; }
+    if (member.is_me) { location.reload(); return; }
+    loadTeam();
+  });
+  row.appendChild(remove);
+  return row;
+}
+
+async function loadTeam() {
+  const list = $('team-list');
+  list.replaceChildren();
+  const { data, error } = await supabase.rpc('team_overview');
+  if (error) { list.textContent = friendlyError(error); return; }
+  data.forEach((m) => list.appendChild(teamRow(m)));
+}
+
+$('create-invite').addEventListener('click', async () => {
+  status('invite-status', '');
+  $('invite-result').hidden = true;
+  const label = $('invite-label').value.trim();
+  if (!label) { status('invite-status', 'Add a name or email so you know who it’s for.', 'error'); return; }
+  const roleChoice = $('invite-role').value;
+  const { data: code, error } = await supabase.rpc('create_team_invite', { p_label: label, p_role: roleChoice });
+  if (error) { status('invite-status', friendlyError(error), 'error'); return; }
+  $('invite-code-text').textContent = code;
+  $('invite-result').hidden = false;
+  $('invite-label').value = '';
+  const teamPage = new URL('owner.html', location.href).href;
+  const accountPage = new URL('account.html?next=owner.html', location.href).href;
+  $('copy-invite').onclick = async () => {
+    const message = `You're invited to help run Memory Space as a ${ROLE_NAME[roleChoice].toLowerCase()}.\n\n`
+      + `1. Create an account (or sign in): ${accountPage}\n`
+      + `2. Open the team page: ${teamPage}\n`
+      + `3. Enter this code: ${code}\n\nThe code works once and expires in 7 days.`;
+    try { await navigator.clipboard.writeText(message); $('copy-invite').textContent = 'Copied'; }
+    catch { prompt('Copy this message:', message); }
+  };
+  $('copy-invite').textContent = 'Copy invite message';
+  loadTeam();
+});
+
+// ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
-async function loadTools() {
+async function loadTools(user) {
+  const isOwner = role === 'owner';
+  $('role-line').textContent = `Signed in as ${user.email} · ${ROLE_NAME[role]}`;
+  $('mount-card').hidden = !isOwner;
+  $('team-card').hidden = !isOwner;
+
   try {
     statue = await fetchStatue();
   } catch (err) {
@@ -276,19 +383,22 @@ async function loadTools() {
   }
   renderMountState();
 
-  const hasSpot = statue && (statue.latitude || statue.longitude);
-  if (hasSpot) {
-    $('heading').value = Math.round(statue.heading_deg || 0);
-    $('hint').value = statue.location_hint || '';
-    $('indoor').checked = Boolean(statue.indoor);
-  }
-  if (!map) {
+  if (isOwner) {
+    const hasSpot = statue && (statue.latitude || statue.longitude);
     if (hasSpot) {
-      initMap(statue.latitude, statue.longitude);
-    } else {
-      initMap(34.0522, -118.2437); // any start point; use "my current location" or drag the pin
-      $('use-location').click();
+      $('heading').value = Math.round(statue.heading_deg || 0);
+      $('hint').value = statue.location_hint || '';
+      $('indoor').checked = Boolean(statue.indoor);
     }
+    if (!map) {
+      if (hasSpot) {
+        initMap(statue.latitude, statue.longitude);
+      } else {
+        initMap(34.0522, -118.2437); // any start point; use "my current location" or drag the pin
+        $('use-location').click();
+      }
+    }
+    loadTeam();
   }
   loadMemories();
   loadAddresses();
