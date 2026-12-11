@@ -1,6 +1,6 @@
 // Team page. Owners: mount / move / unmount the monument, moderate, manage the team.
 // Moderators: moderate only. Signed-in accounts that aren't on the team can join with an invite code.
-import { supabase, emotionInfo, scaleInfo, fetchStatue, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset,
+import { supabase, emotionInfo, scaleInfo, fetchMonuments, createMonument, deleteMonument, monumentLinks, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset,
   fetchSettings, saveSetting, fetchScaleColors, setScaleColor, fetchReactionTypes, setReactionEmoji,
   approveDiscussion, rejectDiscussion, discussionLinks } from './backend.js';
 import { compassText, moveByMeters } from './geo.js';
@@ -107,22 +107,98 @@ $('use-location').addEventListener('click', () => {
 // Mount / move / unmount
 // ---------------------------------------------------------------------------
 async function saveStatue(changes, successText) {
+  if (!statue) return;
   status('save-status', 'Saving...');
   const { data, error } = await supabase
     .from('statue')
     .update({ ...changes, updated_at: new Date().toISOString() })
-    .eq('id', 1)
+    .eq('id', statue.id)
     .select();
   if (error) { status('save-status', friendlyError(error), 'error'); return; }
   if (!data || data.length === 0) { status('save-status', 'Only owners can move the monument.', 'error'); return; }
   statue = data[0];
+  monuments = monuments.map((m) => (m.id === statue.id ? statue : m));
+  renderMonumentPicker();
   renderMountState();
   status('save-status', successText, 'ok');
 }
 
+// ---------------------------------------------------------------------------
+// Several monuments: pick which one to edit, create, rename, delete, links/QR codes
+// ---------------------------------------------------------------------------
+let monuments = [];
+let qrLib = null;
+async function qrDataUrl(text) {
+  try {
+    qrLib ||= (await import('https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm')).default;
+    return await qrLib.toDataURL(text, { margin: 1, width: 240, color: { dark: '#111111', light: '#ffffff' } });
+  } catch { return ''; }
+}
+
+function renderMonumentPicker() {
+  const pick = $('monument-pick');
+  pick.replaceChildren(...monuments.map((m) => new Option(`${m.title}${m.mounted ? '' : ' (not mounted)'}`, String(m.id))));
+  if (statue) pick.value = String(statue.id);
+  $('monument-delete').hidden = monuments.length < 2;
+}
+
+/** Shows one monument in the form: name, map pin, facing, hint, indoor, links. */
+async function selectMonument(id) {
+  statue = monuments.find((m) => m.id === id) || monuments[0] || null;
+  renderMonumentPicker();
+  renderMountState();
+  if (!statue) return;
+  $('monument-title').value = statue.title || '';
+  $('heading').value = Math.round(statue.heading_deg || 0);
+  $('hint').value = statue.location_hint || '';
+  $('indoor').checked = Boolean(statue.indoor);
+  if (map && statue.latitude != null) { marker.setLatLng([statue.latitude, statue.longitude]); map.setView([statue.latitude, statue.longitude], 19); }
+  updateFacing();
+  const links = monumentLinks(statue.id);
+  $('m-link-view').href = links.view;
+  $('m-link-add').href = links.add;
+  const [v, a] = await Promise.all([qrDataUrl(links.view), qrDataUrl(links.add)]);
+  $('m-qr-view').src = v;
+  $('m-qr-add').src = a;
+}
+
+$('monument-pick').addEventListener('change', (e) => { $('save-status').hidden = true; selectMonument(Number(e.target.value)); });
+
+$('monument-new').addEventListener('click', async () => {
+  const title = prompt('Name for the new monument:', 'New monument');
+  if (title === null) return;
+  try {
+    const row = await createMonument(title);
+    monuments.push(row);
+    await selectMonument(row.id);
+    status('save-status', `Created “${row.title}”. Place the pin and tap “Mount it here” to show it to visitors.`, 'ok');
+  } catch (err) { status('save-status', friendlyError(err), 'error'); }
+});
+
+$('monument-title').addEventListener('change', () => {
+  const title = $('monument-title').value.trim();
+  if (!title) { $('monument-title').value = statue?.title || ''; return; }
+  saveStatue({ title }, 'Name saved.');
+});
+
+$('monument-delete').addEventListener('click', async () => {
+  if (!statue) return;
+  const typed = prompt(`This deletes “${statue.title}” and ALL its memories permanently. Type the name to confirm:`);
+  if (typed === null) return;
+  if (typed.trim() !== statue.title) { status('save-status', 'The name didn’t match, so nothing was deleted.', 'error'); return; }
+  try {
+    await deleteMonument(statue.id);
+    monuments = monuments.filter((m) => m.id !== statue.id);
+    await selectMonument(monuments[0]?.id);
+    status('save-status', 'Deleted.', 'ok');
+    loadModeration();
+  } catch (err) { status('save-status', friendlyError(err), 'error'); }
+});
+
 $('save').addEventListener('click', () => {
   const { lat, lng } = marker.getLatLng();
   saveStatue({
+    title: $('monument-title').value.trim() || statue?.title || 'Memory Space',
     mounted: true,
     latitude: lat,
     longitude: lng,
@@ -134,14 +210,17 @@ $('save').addEventListener('click', () => {
 });
 
 $('unmount').addEventListener('click', () => {
-  if (!confirm('Hide the monument for everyone? Memories are kept and come back when you mount it again.')) return;
+  if (!confirm(`Hide “${statue?.title || 'the monument'}” for everyone? Memories are kept and come back when you mount it again.`)) return;
   saveStatue({ mounted: false }, 'Unmounted. It no longer appears for visitors.');
 });
 
 function renderMountState() {
-  $('mount-state').textContent = statue?.mounted
-    ? `Mounted at ${statue.latitude.toFixed(5)}, ${statue.longitude.toFixed(5)}, facing ${compassText(statue.heading_deg)}.`
-    : (role === 'owner' ? 'Not mounted. Place the pin and tap “Mount it here”.' : 'Not mounted yet. An owner places it.');
+  const mounted = monuments.filter((m) => m.mounted).length;
+  const overview = monuments.length > 1 ? `${monuments.length} monuments, ${mounted} mounted. ` : '';
+  const name = statue?.title ? `“${statue.title}”` : 'It';
+  $('mount-state').textContent = overview + (statue?.mounted
+    ? `${name} is mounted at ${statue.latitude.toFixed(5)}, ${statue.longitude.toFixed(5)}, facing ${compassText(statue.heading_deg)}.`
+    : (role === 'owner' ? `${name} isn't mounted. Place the pin and tap “Mount it here”.` : `${name} isn't mounted yet. An owner places it.`));
   $('save').textContent = statue?.mounted ? 'Move it here' : 'Mount it here';
 }
 
@@ -289,20 +368,39 @@ async function loadModeration() {
     supabase.from('memories').select('*').order('slot_index', { ascending: false }),
     supabase.from('discussions').select('*').order('created_at', { ascending: false }),
   ]);
-  if (mem.error || disc.error) { $('pending-list').textContent = friendlyError(mem.error || disc.error); return; }
+  if (mem.error || disc.error) { $('monuments-mod').textContent = friendlyError(mem.error || disc.error); return; }
   const memories = mem.data ?? [];
   const discussions = disc.data ?? [];
   discussionTitles = Object.fromEntries(discussions.map((d) => [d.id, d.title]));
 
-  // Main monument
+  // Main monuments: one dropdown each.
+  monuments = await fetchMonuments().catch(() => monuments);
   const main = memories.filter((m) => !m.discussion_id);
   const mainPending = main.filter((m) => m.status === 'pending');
   const mainApproved = main.filter((m) => m.status === 'approved');
-  renderMemoryList($('pending-list'), mainPending, true, 'Nothing waiting.');
-  renderMemoryList($('approved-list'), mainApproved, false, 'No memories on the monument yet.');
+  const monBox = $('monuments-mod');
+  monBox.replaceChildren();
+  const firstId = monuments[0]?.id;
+  for (const mon of monuments) {
+    const list = main.filter((m) => (m.monument_id ?? firstId) === mon.id);
+    const waiting = list.filter((m) => m.status === 'pending');
+    const shown = list.filter((m) => m.status === 'approved');
+    const box = el('details', 'mod-section mod-discussion mod-monument');
+    const summary = el('summary');
+    summary.append(el('span', null, mon.title));
+    if (waiting.length) summary.append(' ', el('span', 'badge', String(waiting.length)));
+    summary.append(' ', el('span', 'small muted', `${shown.length} ${shown.length === 1 ? 'memory' : 'memories'}${mon.mounted ? '' : ' · not mounted'}`));
+    box.appendChild(summary);
+    box.appendChild(el('h3', null, 'Waiting for review'));
+    const w = el('div'); renderMemoryList(w, waiting, true, 'Nothing waiting.'); box.appendChild(w);
+    box.appendChild(el('h3', null, 'On the monument'));
+    const a = el('div'); renderMemoryList(a, shown, false, 'No memories on this monument yet.'); box.appendChild(a);
+    keepOpen(box, `m${mon.id}`, waiting.length > 0 || monuments.length === 1);
+    monBox.appendChild(box);
+  }
   $('monument-pending-count').textContent = String(mainPending.length);
   $('monument-pending-count').hidden = !mainPending.length;
-  $('monument-total').textContent = `${mainApproved.length} ${mainApproved.length === 1 ? 'memory' : 'memories'}`;
+  $('monument-total').textContent = `${monuments.length} ${monuments.length === 1 ? 'monument' : 'monuments'} · ${mainApproved.length} ${mainApproved.length === 1 ? 'memory' : 'memories'}`;
 
   // Discussions
   const byDiscussion = {};
@@ -776,7 +874,8 @@ async function loadTools(user) {
   await Promise.all([loadReactionTypes(), loadScaleColors(), loadSettings()]);
 
   try {
-    statue = await fetchStatue();
+    monuments = await fetchMonuments();
+    statue = monuments[0] || null;
   } catch (err) {
     status('save-status', friendlyError(err), 'error');
   }
@@ -784,11 +883,6 @@ async function loadTools(user) {
 
   if (isOwner) {
     const hasSpot = statue && (statue.latitude || statue.longitude);
-    if (hasSpot) {
-      $('heading').value = Math.round(statue.heading_deg || 0);
-      $('hint').value = statue.location_hint || '';
-      $('indoor').checked = Boolean(statue.indoor);
-    }
     if (!map) {
       if (hasSpot) {
         initMap(statue.latitude, statue.longitude);
@@ -797,6 +891,7 @@ async function loadTools(user) {
         $('use-location').click();
       }
     }
+    await selectMonument(statue?.id);
     loadTeam();
     loadAssets();
   }

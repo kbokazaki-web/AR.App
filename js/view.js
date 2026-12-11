@@ -12,7 +12,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 import { CONFIG } from './config.js';
 import {
-  fetchStatue, fetchMemories, isConfigured, reportMemory, fetchEmotions, emotionInfo, fetchSiteAssets, myRole,
+  fetchMonuments, fetchMemories, isConfigured, reportMemory, fetchEmotions, emotionInfo, fetchSiteAssets, myRole,
   fetchSettings, fetchDiscussion, fetchScaleColors, scaleInfo,
 } from './backend.js';
 import { offsetMeters, distanceMeters, bearingDegrees, compassText, formatDistance } from './geo.js';
@@ -37,6 +37,10 @@ const state = {
   xr: false,             // floor-anchored AR session running (Android Chrome)
   // view.html?d=12 shows discussion 12 as a mini altar instead of the main monument.
   discussionId: Number(new URLSearchParams(location.search).get('d')) || null,
+  // view.html?m=3 shows main monument 3. Without it: the nearest (or first) one, with a picker
+  // on the start screen when there are several.
+  monumentId: Number(new URLSearchParams(location.search).get('m')) || null,
+  monuments: [],         // all main monuments visible to this person
   discussion: null,      // the discussion row (title, topic, optional pinned spot)
   placeMode: 'spot',     // 'spot' = at its GPS spot; 'nearby' = on a table/floor near you
   settings: null,        // site switches (see the team page)
@@ -835,13 +839,14 @@ async function refresh() {
   if (!isConfigured()) return;
   try {
     const d = state.discussionId;
-    const [place, memories, emotions, scales, settings] = await Promise.all([
-      d ? fetchDiscussion(d) : fetchStatue(),
-      fetchMemories(d),
+    const [placeOrList, emotions, scales, settings] = await Promise.all([
+      d ? fetchDiscussion(d) : fetchMonuments(),
       fetchEmotions({ fresh: true }).catch(() => []),
       fetchScaleColors({ fresh: true }).catch(() => []),
       fetchSettings({ fresh: true }),
     ]);
+    const place = d ? placeOrList : chooseMonument(placeOrList);
+    const memories = await fetchMemories(d, d ? null : place?.id);
     state.settings = settings;
     if (d) {
       state.discussion = place && place.status === 'approved' ? place : null;
@@ -852,7 +857,9 @@ async function refresh() {
         : null;
       showDiscussionStart();
     } else {
-      $('hud-add').hidden = settings.allow_main_memories === false;
+      $('hud-add').hidden = settings.allow_main_memories === false || !place;
+      if (place) $('hud-add').href = `add.html?m=${place.id}`;
+      showMonumentStart(place);
       // The team can hide the main monument everywhere (Site settings on the team page).
       state.statue = place && !settings.main_monument_visible ? { ...place, mounted: false } : place;
     }
@@ -877,6 +884,56 @@ async function refresh() {
   } catch (err) {
     console.warn('Refresh failed', err);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Several main monuments: which one this page shows
+// ---------------------------------------------------------------------------
+/** Picks the monument for this page (and keeps it): ?m=, else the nearest mounted one, else the first. */
+function chooseMonument(list) {
+  state.monuments = list.filter((m) => m.mounted || state.isTeam);
+  if (!state.monumentId || !list.some((m) => m.id === state.monumentId)) {
+    const mounted = list.filter((m) => m.mounted && m.latitude != null);
+    let pick = mounted[0] || list[0];
+    if (state.user && mounted.length > 1) {
+      pick = mounted.reduce((best, m) => (distanceMeters(state.user.lat, state.user.lon, m.latitude, m.longitude)
+        < distanceMeters(state.user.lat, state.user.lon, best.latitude, best.longitude) ? m : best));
+    }
+    // Keep it once the person has started looking (don't swap monuments under them).
+    if (state.started || state.user) state.monumentId = pick?.id ?? null;
+    return pick || null;
+  }
+  return list.find((m) => m.id === state.monumentId);
+}
+
+/** Start screen title and, when there are several monuments, a list to switch between them. */
+function showMonumentStart(current) {
+  if (current?.title) $('start-heading').textContent = `See ${current.title}`;
+  const box = $('start-monuments');
+  if (state.monuments.length < 2) { box.hidden = true; return; }
+  const key = state.monuments.map((m) => `${m.id}:${m.title}:${m.mounted}`).join() + (current?.id ?? '') + (state.user ? Math.round(state.user.lat * 1e4) : '');
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  const list = $('start-monument-list');
+  list.replaceChildren();
+  for (const m of state.monuments) {
+    const a = document.createElement('a');
+    a.className = `monument-choice${m.id === current?.id ? ' current' : ''}`;
+    a.href = `view.html?m=${m.id}`;
+    const name = document.createElement('strong');
+    name.textContent = m.title;
+    const info = document.createElement('span');
+    info.className = 'small muted';
+    const bits = [];
+    if (!m.mounted) bits.push('not mounted (team preview)');
+    else if (state.user && m.latitude != null) bits.push(`${formatDistance(distanceMeters(state.user.lat, state.user.lon, m.latitude, m.longitude))} away`);
+    if (m.location_hint) bits.push(m.location_hint);
+    if (m.id === current?.id) bits.unshift('showing');
+    info.textContent = bits.join(' · ');
+    a.append(name, info);
+    list.appendChild(a);
+  }
+  box.hidden = false;
 }
 
 // ---------------------------------------------------------------------------

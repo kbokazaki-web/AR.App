@@ -103,7 +103,17 @@ create table if not exists public.statue (
   indoor        boolean not null default false,
   updated_at    timestamptz not null default now()
 );
-insert into public.statue (id) values (1) on conflict (id) do nothing;
+-- Main monuments: the team (owners) can create several, each placed at its own spot.
+-- (The table keeps its old name "statue"; the website calls them monuments.)
+alter table public.statue drop constraint if exists statue_id_check;
+alter table public.statue add column if not exists title text not null default 'Memory Space';
+alter table public.statue add column if not exists created_at timestamptz not null default now();
+alter table public.statue drop constraint if exists statue_title_check;
+alter table public.statue add constraint statue_title_check check (char_length(title) between 1 and 80);
+create sequence if not exists public.statue_id_seq owned by public.statue.id;
+alter table public.statue alter column id set default nextval('public.statue_id_seq');
+insert into public.statue (id) select 1 where not exists (select 1 from public.statue);
+select setval('public.statue_id_seq', (select max(id) from public.statue));
 
 -- Memories. slot_index is given on first approval and never changes,
 -- so each memory keeps its place on the monument.
@@ -214,6 +224,10 @@ create table if not exists private.discussion_reports (
 alter table public.memories add column if not exists discussion_id bigint references public.discussions (id) on delete cascade;
 alter table public.memories add column if not exists scale smallint check (scale between 1 and 8);
 create index if not exists memories_discussion on public.memories (discussion_id, status);
+-- Which main monument a memory is on (empty for discussion memories).
+alter table public.memories add column if not exists monument_id int references public.statue (id) on delete cascade;
+update public.memories set monument_id = (select min(id) from public.statue) where discussion_id is null and monument_id is null;
+create index if not exists memories_monument on public.memories (monument_id, status);
 
 -- The 8 slider colours (team-editable).
 create table if not exists public.scale_colors (
@@ -383,13 +397,15 @@ alter table public.scale_colors     enable row level security;
 alter table public.reaction_types   enable row level security;
 alter table public.site_settings    enable row level security;
 
+revoke insert, update, delete, truncate on public.statue from anon;
 grant select on public.statue to anon, authenticated;
-grant update on public.statue to authenticated;
+grant insert, update on public.statue to authenticated;
+grant usage on sequence public.statue_id_seq to authenticated;
 
 -- Visitors who aren't signed in only see the public columns (not which account posted it)
 revoke select on public.memories from anon;
 grant select (id, slot_index, status, format, title, body, author_name, image_path,
-              source_file_name, created_at, emotion, discussion_id, scale, reactions) on public.memories to anon;
+              source_file_name, created_at, emotion, discussion_id, scale, reactions, monument_id) on public.memories to anon;
 grant select, update, delete on public.memories to authenticated;
 
 grant select, update on public.poster_addresses to authenticated;
@@ -412,7 +428,9 @@ drop policy if exists "statue: everyone reads"    on public.statue;
 drop policy if exists "statue: owner updates"     on public.statue;
 create policy "statue: everyone reads" on public.statue for select using (true);
 create policy "statue: owner updates"  on public.statue for update to authenticated
-  using (public.is_owner()) with check (public.is_owner() and id = 1);
+  using (public.is_owner()) with check (public.is_owner());
+drop policy if exists "statue: owner adds" on public.statue;
+create policy "statue: owner adds" on public.statue for insert to authenticated with check (public.is_owner());
 
 drop policy if exists "memories: everyone reads approved" on public.memories;
 drop policy if exists "memories: authors read own"        on public.memories;
@@ -496,6 +514,7 @@ create policy "reaction types: team changes"   on public.reaction_types for upda
 -- ---------------------------------------------------------------------------
 drop function if exists public.add_memory(text, text, text, text, text, text);        -- older versions
 drop function if exists public.add_memory(text, text, text, text, text, text, text);
+drop function if exists public.add_memory(text, text, text, text, text, text, text, bigint, smallint);
 create or replace function public.add_memory(
   p_format text,
   p_title text,
@@ -505,7 +524,8 @@ create or replace function public.add_memory(
   p_source_file_name text default null,
   p_emotion text default null,
   p_discussion_id bigint default null,
-  p_scale smallint default null
+  p_scale smallint default null,
+  p_monument_id int default null
 ) returns text
 language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -552,7 +572,13 @@ begin
     if p_scale is not null and p_scale not between 1 and 8 then raise exception 'Pick a point on the slider.'; end if;
   else
     p_scale := null;                                     -- the main monument uses emotions
+    -- Which monument: the one asked for, or the first one.
+    if p_monument_id is null then select min(id) into p_monument_id from public.statue; end if;
+    if not exists (select 1 from public.statue where id = p_monument_id) then
+      raise exception 'That monument no longer exists.';
+    end if;
   end if;
+  if p_discussion_id is not null then p_monument_id := null; end if;
 
   select strikes into v_strikes from public.poster_addresses where ip_hash = v_hash;
   v_strikes := coalesce(v_strikes, 0);
@@ -572,12 +598,12 @@ begin
   v_status := case when cardinality(v_reasons) = 0 then 'approved' else 'pending' end;
 
   insert into public.memories (status, format, title, body, author_name, image_path, source_file_name,
-                               review_reason, slot_index, approved_at, user_id, emotion, discussion_id, scale)
+                               review_reason, slot_index, approved_at, user_id, emotion, discussion_id, scale, monument_id)
   values (v_status, p_format, p_title, p_body, p_author_name, p_image_path, left(p_source_file_name, 200),
           nullif(array_to_string(v_reasons, ','), ''),
           case when v_status = 'approved' then nextval('public.memory_slot_seq') end,
           case when v_status = 'approved' then now() end,
-          auth.uid(), p_emotion, p_discussion_id, p_scale)
+          auth.uid(), p_emotion, p_discussion_id, p_scale, p_monument_id)
   returning id into v_id;
 
   insert into private.memory_posters (memory_id, ip_hash) values (v_id, v_hash);
@@ -962,6 +988,20 @@ begin
 end;
 $$;
 
+-- Owners: delete a main monument and all its memories (the website deletes their photos first).
+-- The last monument can't be deleted.
+create or replace function public.delete_monument(p_monument_id int)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if not public.is_owner() then raise exception 'Only owners can delete monuments.'; end if;
+  if (select count(*) from public.statue) <= 1 then raise exception 'You need at least one monument. Unmount it instead.'; end if;
+  delete from private.memory_reports where memory_id in (select id from public.memories where monument_id = p_monument_id);
+  delete from private.memory_posters where memory_id in (select id from public.memories where monument_id = p_monument_id);
+  delete from public.statue where id = p_monument_id;
+end;
+$$;
+
 -- Creators (signed in): delete your own discussion and the memories in it.
 create or replace function public.delete_my_discussion(p_discussion_id bigint)
 returns void
@@ -1049,7 +1089,8 @@ declare
   f text;
 begin
   foreach f in array array[
-    'public.add_memory(text, text, text, text, text, text, text, bigint, smallint)',
+    'public.add_memory(text, text, text, text, text, text, text, bigint, smallint, int)',
+    'public.delete_monument(int)',
     'public.report_memory(bigint, text)',
     'public.edit_my_memory(bigint, text, text, text, text, smallint)',
     'public.create_discussion(text, text, double precision, double precision, boolean)',
@@ -1076,12 +1117,13 @@ end;
 $$;
 
 -- Visitors (signed in or not)
-grant execute on function public.add_memory(text, text, text, text, text, text, text, bigint, smallint) to anon, authenticated;
+grant execute on function public.add_memory(text, text, text, text, text, text, text, bigint, smallint, int) to anon, authenticated;
 grant execute on function public.report_memory(bigint, text)                   to anon, authenticated;
 grant execute on function public.create_discussion(text, text, double precision, double precision, boolean) to anon, authenticated;
 grant execute on function public.report_discussion(bigint, text)               to anon, authenticated;
 grant execute on function public.react_memory(bigint, text, text)              to anon, authenticated;
 grant execute on function public.my_reactions(bigint[], text)                  to anon, authenticated;
+grant execute on function public.delete_monument(int)                       to authenticated;
 grant execute on function public.approve_discussion(bigint)                    to authenticated;
 grant execute on function public.reject_discussion(bigint)                     to authenticated;
 grant execute on function public.delete_my_discussion(bigint)                  to authenticated;

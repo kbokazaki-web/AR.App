@@ -9,23 +9,62 @@ export function isConfigured() {
   return !CONFIG.supabaseUrl.includes('YOUR-PROJECT') && !CONFIG.supabaseKey.startsWith('YOUR-');
 }
 
-/** The single statue row: where it's mounted, which way it faces, hint, indoor, mounted on/off. */
-export async function fetchStatue() {
-  const { data, error } = await supabase.from('statue').select('*').eq('id', 1).maybeSingle();
+/**
+ * A main monument (table 'statue'): title, where it's mounted, which way it faces, hint, indoor,
+ * mounted on/off. id: which one; leave out for the first.
+ */
+export async function fetchStatue(id = null) {
+  let query = supabase.from('statue').select('*');
+  query = id ? query.eq('id', id) : query.order('id').limit(1);
+  const { data, error } = await query.maybeSingle();
   if (error) throw error;
   return data;
 }
 
+/** All main monuments, oldest first. */
+export async function fetchMonuments() {
+  const { data, error } = await supabase.from('statue').select('*').order('id');
+  if (error) throw error;
+  return data ?? [];
+}
+
+/** Owners: a new (unmounted) monument. Returns its row. */
+export async function createMonument(title) {
+  const { data, error } = await supabase.from('statue').insert({ title: (title || '').trim() || 'New monument' }).select();
+  if (error) throw error;
+  if (!data?.length) throw new Error('Only owners can create monuments.');
+  return data[0];
+}
+
+/** Owners: delete a monument and all its memories (and their photos). */
+export async function deleteMonument(id) {
+  const { data } = await supabase.from('memories').select('image_path').eq('monument_id', id).not('image_path', 'is', null);
+  const paths = (data ?? []).map((r) => r.image_path).filter(Boolean);
+  if (paths.length) await supabase.storage.from(PHOTO_BUCKET).remove(paths);
+  const { error } = await supabase.rpc('delete_monument', { p_monument_id: id });
+  if (error) throw error;
+}
+
+/** Links for sharing a monument. */
+export function monumentLinks(id) {
+  return {
+    view: new URL(`view.html?m=${id}`, location.href).href,
+    add: new URL(`add.html?m=${id}`, location.href).href,
+  };
+}
+
 /**
  * Approved memories, in arrival order (slot_index never changes, so positions are permanent).
- * discussionId: a discussion's memories; leave out for the main monument's.
+ * discussionId: a discussion's memories; monumentId: one main monument's.
  */
-export async function fetchMemories(discussionId = null) {
+export async function fetchMemories(discussionId = null, monumentId = null) {
   let query = supabase
     .from('memories')
-    .select('id, slot_index, format, title, body, author_name, image_path, source_file_name, created_at, emotion, discussion_id, scale, reactions')
+    .select('id, slot_index, format, title, body, author_name, image_path, source_file_name, created_at, emotion, discussion_id, scale, reactions, monument_id')
     .eq('status', 'approved');
-  query = discussionId ? query.eq('discussion_id', discussionId) : query.is('discussion_id', null);
+  if (discussionId) query = query.eq('discussion_id', discussionId);
+  else if (monumentId) query = query.eq('monument_id', monumentId);
+  else query = query.is('discussion_id', null);
   const { data, error } = await query.order('slot_index', { ascending: true });
   if (error) throw error;
   return data ?? [];
@@ -88,7 +127,7 @@ export async function photoUrl(path) {
  * Sends a memory. Returns 'approved' (it's on the monument now) or 'pending' (waiting for the owner).
  * format: 'typed' | 'document'
  */
-export async function addMemory({ format, title, body, authorName = '', photoBlob = null, sourceFileName = null, emotion = null, discussionId = null, scale = null }) {
+export async function addMemory({ format, title, body, authorName = '', photoBlob = null, sourceFileName = null, emotion = null, discussionId = null, scale = null, monumentId = null }) {
   const imagePath = photoBlob ? await uploadPhoto(photoBlob) : null;
   const { data, error } = await supabase.rpc('add_memory', {
     p_format: format,
@@ -100,6 +139,7 @@ export async function addMemory({ format, title, body, authorName = '', photoBlo
     p_emotion: emotion || null,
     p_discussion_id: discussionId || null,
     p_scale: scale || null,
+    p_monument_id: discussionId ? null : (monumentId || null),
   });
   if (error) throw error;
   return data;

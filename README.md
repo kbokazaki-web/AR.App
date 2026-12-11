@@ -23,6 +23,9 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 
 ## Discussions, reactions and site settings
 
+- **Several main monuments**: owners can create, name, place and delete as many as they like on the team
+  page (Monuments card), each with its own memories, links and QR codes (`view.html?m=ID`, `add.html?m=ID`).
+  Visitors without a link see the nearest mounted one and can switch on the start screen.
 - **Discussions** are mini altars (about 50 cm tall) with a title and a topic. Anyone can start one;
   it can optionally be pinned to where they're standing. Anyone can open any discussion on a table or
   the floor near them: on Android (AR) you tap to set it down on a detected surface and it stays put;

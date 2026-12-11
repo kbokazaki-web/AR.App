@@ -1,7 +1,7 @@
 // "Add a memory" page: the QR code points here.
 import {
   addMemory, preparePhoto, isConfigured, friendlyError, currentUser, fetchEmotions,
-  fetchSettings, fetchDiscussion, fetchScaleColors,
+  fetchSettings, fetchDiscussion, fetchScaleColors, fetchMonuments,
 } from './backend.js';
 import { CONFIG } from './config.js';
 
@@ -12,6 +12,8 @@ let activeTab = 'typed';
 const discussionId = Number(new URLSearchParams(location.search).get('d')) || null;
 let discussionOpen = !discussionId;
 let chosenScale = null;
+// add.html?m=3 adds to main monument 3. Without it (and with several monuments) there's a menu.
+let monumentId = Number(new URLSearchParams(location.search).get('m')) || null;
 
 // ---------------------------------------------------------------------------
 // Tabs, status, counters
@@ -249,6 +251,7 @@ $('submit').addEventListener('click', async () => {
       emotion: discussionId ? null : chosenEmotion,
       discussionId,
       scale: discussionId ? chosenScale : null,
+      monumentId: discussionId ? null : monumentId,
     });
 
     if (status === 'approved') {
@@ -263,6 +266,7 @@ $('submit').addEventListener('click', async () => {
       $('done-view').textContent = 'See the monument';
     }
     $('done-account').hidden = !signedInUser;
+    if (!discussionId && monumentId) $('done-view').href = `view.html?m=${monumentId}`;
     if (discussionId) {
       $('done-view').href = `view.html?d=${discussionId}`;
       if (status === 'approved') { $('done-title').textContent = 'Your memory is part of the discussion.'; $('done-view').textContent = 'See it at the altar'; }
@@ -320,6 +324,26 @@ async function setUpSlider() {
   show();
 }
 
+/** Several main monuments: show which one (from ?m=), or a menu to pick when the link didn't say. */
+async function setUpMonuments() {
+  let list = [];
+  try { list = (await fetchMonuments()).filter((m) => m.mounted || m.id === monumentId); } catch { return; }
+  const current = list.find((m) => m.id === monumentId);
+  if (current) {
+    $('add-heading').textContent = `Leave a memory at ${current.title}`;
+    $('see-link').href = `view.html?m=${current.id}`;
+    $('see-link').textContent = `See ${current.title}`;
+    return;
+  }
+  if (list.length < 2) { monumentId = list[0]?.id ?? null; return; }
+  const select = $('monument-select');
+  select.replaceChildren(...list.map((m) => new Option(m.location_hint ? `${m.title} (${m.location_hint})` : m.title, String(m.id))));
+  monumentId = list[0].id;
+  select.addEventListener('change', () => { monumentId = Number(select.value); $('see-link').href = `view.html?m=${monumentId}`; });
+  $('see-link').href = `view.html?m=${monumentId}`;
+  $('monument-field').hidden = false;
+}
+
 async function applyMode() {
   if (!isConfigured()) return;
   const settings = await fetchSettings();
@@ -342,8 +366,9 @@ async function applyMode() {
     else discussionOpen = true;
     if (!settings.allow_discussion_memories) closeForm('Adding memories to discussions is paused right now.');
     setUpSlider();
-  } else if (!settings.allow_main_memories) {
-    closeForm('Adding memories to the monument is paused right now.');
+  } else {
+    await setUpMonuments();
+    if (!settings.allow_main_memories) closeForm('Adding memories to the monument is paused right now.');
   }
 
   if (!settings.allow_photos) $('photo-section').hidden = true;

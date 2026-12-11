@@ -41,14 +41,26 @@
     <!-- Team tools -->
     <section id="tools" hidden>
       <div class="row" style="align-items:center">
-        <h1 style="margin:0">Your monument</h1>
+        <h1 style="margin:0">Your monuments</h1>
         <button class="signout" type="button" style="flex:0">Sign out</button>
       </div>
       <p class="small muted" id="role-line"></p>
       <p class="muted" id="mount-state"></p>
 
       <div class="card" id="mount-card">
-        <h2>Where it stands</h2>
+        <h2>Monuments</h2>
+        <p class="small muted">You can have several main monuments, each at its own spot with its own memories. Only owners can create, place or delete them. Visitors see the nearest one (and can switch between mounted ones); each has its own links and QR codes below.</p>
+        <div class="row" style="align-items:flex-end">
+          <div style="flex:2">
+            <label for="monument-pick">Editing</label>
+            <select id="monument-pick"></select>
+          </div>
+          <button id="monument-new" type="button" style="flex:1">+ New monument</button>
+        </div>
+        <label for="monument-title">Name</label>
+        <input type="text" id="monument-title" maxlength="80" placeholder="e.g. Memory Space, Library courtyard">
+
+        <h3>Where it stands</h3>
         <p class="small muted">Drag the pin to the exact spot. Satellite view helps. Or stand there and use your current location.</p>
         <div id="map"></div>
         <div class="row">
@@ -70,6 +82,15 @@
         </div>
         <div class="row" style="margin-top:10px">
           <button class="danger" id="unmount" type="button">Unmount (hide everywhere)</button>
+        </div>
+
+        <h3>Links and QR codes</h3>
+        <div class="share-grid">
+          <figure><img id="m-qr-view" alt="QR code to see this monument"><figcaption class="small"><a id="m-link-view" href="#">See this monument</a></figcaption></figure>
+          <figure><img id="m-qr-add" alt="QR code to add a memory to this monument"><figcaption class="small"><a id="m-link-add" href="#">Add a memory</a></figcaption></figure>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="danger" id="monument-delete" type="button">Delete this monument</button>
         </div>
       </div>
 
@@ -172,11 +193,9 @@
         </div>
 
         <details class="mod-section" id="mod-monument">
-          <summary><span>Main monument</span> <span class="badge" id="monument-pending-count" hidden>0</span> <span class="small muted" id="monument-total"></span></summary>
-          <h3>Waiting for review</h3>
-          <div id="pending-list"></div>
-          <h3>On the monument</h3>
-          <div id="approved-list"></div>
+          <summary><span>Main monuments</span> <span class="badge" id="monument-pending-count" hidden>0</span> <span class="small muted" id="monument-total"></span></summary>
+          <p class="small muted">Open one to see its memories.</p>
+          <div id="monuments-mod"></div>
         </details>
 
         <details class="mod-section" id="mod-discussions">
