@@ -13,7 +13,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { CONFIG } from './config.js';
 import {
   fetchStatue, fetchMemories, isConfigured, reportMemory, fetchEmotions, emotionInfo, fetchSiteAssets, myRole,
-  fetchSettings, fetchDiscussion, fetchScaleColors, scaleInfo, fetchReactionTypes, reactionTypes,
+  fetchSettings, fetchDiscussion, fetchScaleColors, scaleInfo,
 } from './backend.js';
 import { offsetMeters, distanceMeters, bearingDegrees, compassText, formatDistance } from './geo.js';
 import { OrientationCamera } from './orientation.js';
@@ -305,14 +305,12 @@ function memoryObject(hex) {
 const tapTargets = [];
 
 // ---------------------------------------------------------------------------
-// Monument glow
-//  - Emotions: once more than 5 of its memories have an emotion (or a slider colour, for an altar),
-//    the monument gets a soft aura and rays radiating out from it in the most-picked colour.
-//  - Reactions: once its memories have more than 5 reactions in all, light pillars rise from its
-//    top in the colour of the most-used reaction (colours are set on the team page).
-//  - A tie shows all the tied colours, alternating between the rays (or pillars).
+// Monument glow: once more than 4 of its memories have an emotion (or a slider colour, for an
+// altar), the monument gets a soft aura and rays radiating out from it in the most-picked colour.
+// A tie shows all the tied colours, alternating between the rays. (Emoji reactions don't change
+// the monument; they make the most-reacted memories shine brighter instead, see below.)
 // ---------------------------------------------------------------------------
-const glowState = { key: '', rays: null, pillars: null, aura: null };
+const glowState = { key: '', rays: null, aura: null };
 
 function gradientTexture(width, height, along) {
   // Bright at one end fading to nothing at the other, with soft sides.
@@ -336,7 +334,6 @@ function gradientTexture(width, height, along) {
   return tex;
 }
 let rayTex = null;
-let pillarTex = null;
 
 function glowMaterial(map, hex, opacity) {
   return new THREE.MeshBasicMaterial({
@@ -366,25 +363,21 @@ function topColors(counts, colorOf, threshold) {
 
 function updateMonumentGlow() {
   const cfg = CONFIG.glow;
-  // Count feelings (emotions on the main monument, slider steps on an altar) and reactions.
+  // Count feelings: emotions on the main monument, slider steps on an altar.
   const feelings = {};
-  const reactions = {};
   for (const m of state.memories) {
     const key = m.scale ? `s${m.scale}` : m.emotion ? `e${m.emotion}` : null;
     if (key) feelings[key] = (feelings[key] || 0) + 1;
-    for (const [r, n] of Object.entries(m.reactions || {})) reactions[r] = (reactions[r] || 0) + n;
   }
   const feelingColor = (k) => (k[0] === 's' ? scaleInfo(Number(k.slice(1)))?.color : emotionInfo(k.slice(1))?.color);
-  const reactionColor = (k) => reactionTypes().find((t) => t.key === k)?.color;
   const emotionColors = cfg.enabled ? topColors(feelings, feelingColor, cfg.minFeelingMemories) : [];
-  const reactionColors = cfg.enabled ? topColors(reactions, reactionColor, cfg.minReactions) : [];
 
   const size = modelBounds.getSize(new THREE.Vector3());
-  const key = `${emotionColors.join()}|${reactionColors.join()}|${size.toArray().map((v) => v.toFixed(2)).join()}`;
+  const key = `${emotionColors.join()}|${size.toArray().map((v) => v.toFixed(2)).join()}`;
   if (key === glowState.key) return;
   glowState.key = key;
   glowRoot.clear();
-  glowState.rays = glowState.pillars = glowState.aura = null;
+  glowState.rays = glowState.aura = null;
   const wide = Math.max(size.x, size.z, size.y * 0.6);
 
   if (emotionColors.length) {
@@ -416,28 +409,6 @@ function updateMonumentGlow() {
     glowState.rays = rays;
   }
 
-  if (reactionColors.length) {
-    // Light pillars rising from the top, alternating the tied colours.
-    pillarTex ||= gradientTexture(32, 256, 'y');
-    const height = Math.max(size.y, 1) * 1.1;
-    const geo = new THREE.PlaneGeometry(wide * 0.16, height).translate(0, height / 2, 0);
-    geo.userData.crossAxis = 'y';
-    const pillars = new THREE.Group();
-    pillars.position.y = size.y * 0.85;
-    const count = Math.max(cfg.pillarCount, reactionColors.length);
-    for (let i = 0; i < count; i++) {
-      const pillar = crossedPlanes(geo, glowMaterial(pillarTex, reactionColors[i % reactionColors.length], cfg.strength));
-      const a = (i / count) * Math.PI * 2;
-      const r = Math.max(size.x, size.z) * 0.18;
-      pillar.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-      pillar.rotation.z = Math.cos(a) * 0.12;          // fan out a little
-      pillar.rotation.x = -Math.sin(a) * 0.12;
-      pillar.userData.phase = i * 2.3;
-      pillars.add(pillar);
-    }
-    glowRoot.add(pillars);
-    glowState.pillars = pillars;
-  }
 }
 
 /** Slow turning and gentle shimmer, every frame. */
@@ -447,12 +418,6 @@ function animateGlow(t, dt) {
     glowState.rays.rotation.y += dt * 0.06;
     for (const ray of glowState.rays.children) {
       ray.children[0].material.opacity = strength * (0.7 + 0.3 * Math.sin(t * 0.8 + ray.userData.phase));
-    }
-  }
-  if (glowState.pillars) {
-    glowState.pillars.rotation.y -= dt * 0.04;
-    for (const p of glowState.pillars.children) {
-      p.children[0].material.opacity = strength * (0.65 + 0.35 * Math.sin(t * 1.1 + p.userData.phase));
     }
   }
   if (glowState.aura) glowState.aura.material.opacity = strength * (0.5 + 0.15 * Math.sin(t * 0.6));
@@ -590,6 +555,28 @@ function moveMemories(t) {
   }
 }
 
+// The memories with the most emoji reactions (2 by default) shine brighter than the rest:
+// a bigger, stronger glow and a brighter core, in their own colour.
+function updateHighlights() {
+  const h = CONFIG.memories.firefly.highlight;
+  const total = (m) => Object.values(m.reactions || {}).reduce((a, b) => a + b, 0);
+  const top = new Set(
+    state.memories.filter((m) => total(m) > 0)
+      .sort((a, b) => total(b) - total(a) || (a.slot_index ?? 0) - (b.slot_index ?? 0))
+      .slice(0, h.count)
+      .map((m) => m.id)
+  );
+  for (const node of nodesRoot.children) {
+    const on = top.has(node.userData.memoryId);
+    node.userData.highlight = on;
+    const core = node.children[0];
+    const base = core.userData.baseScale ?? (core.userData.baseScale = core.scale.x);
+    core.scale.setScalar(base * (on ? h.coreScale : 1));
+    const halo = node.children[2];
+    if (halo) halo.scale.setScalar(CONFIG.memories.firefly.glowSizeM * (on ? h.glowScale : 1));
+  }
+}
+
 function rebuildMemoryNodes({ glide = true } = {}) {
   monument.updateMatrixWorld(true);
   // Remember where each memory is now, so it can glide to its new place.
@@ -646,6 +633,7 @@ function rebuildMemoryNodes({ glide = true } = {}) {
     nodesRoot.add(node);
   });
   $('memory-count').textContent = state.memories.length ? `(${state.memories.length})` : '';
+  updateHighlights();
 }
 
 // Open a memory with a Report button. 3 reports hide it for the owner's review.
@@ -744,7 +732,6 @@ async function refresh() {
       fetchEmotions({ fresh: true }).catch(() => []),
       fetchScaleColors({ fresh: true }).catch(() => []),
       fetchSettings({ fresh: true }),
-      fetchReactionTypes({ fresh: true }).catch(() => []),
     ]);
     state.settings = settings;
     if (d) {
@@ -770,7 +757,8 @@ async function refresh() {
     state.emotionKey = emotionKey;
     state.memories = memories;
     if (changed) rebuildMemoryNodes();
-    updateMonumentGlow();   // also picks up new reactions and colour changes
+    updateMonumentGlow();   // picks up colour changes too
+    updateHighlights();     // reactions change without rebuilding the memories
 
     // Which way the monument faces (owner sets this on the owner page): 0 = faces north.
     // glTF models face +Z, and +Z is south in this world, hence the half turn.
@@ -1510,10 +1498,11 @@ renderer.setAnimationLoop(() => {
     // Firefly glow: halo and core brighten and dim slowly.
     const o = node.userData.firefly;
     const glow = o ? fireflyGlow(o, t) : 1;
+    const bright = node.userData.highlight ? CONFIG.memories.firefly.highlight.brightness : 1;
     const halo = node.children[2];
-    if (halo) halo.material.opacity = 0.35 + 0.6 * glow;
+    if (halo) halo.material.opacity = Math.min(1, (0.35 + 0.6 * glow) * bright);
     const core = node.children[0];
-    if (core.isMesh && core.material.emissive) core.material.emissiveIntensity = 0.6 + 1.4 * glow;
+    if (core.isMesh && core.material.emissive) core.material.emissiveIntensity = (0.6 + 1.4 * glow) * bright;
   });
 
   guidanceTimer -= dt;

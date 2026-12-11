@@ -19,15 +19,12 @@ export const CONFIG = {
     placeholderHeightM: 1.83,   // height of the stand-in sculpture shown until a monument is uploaded (about 6 ft)
   },
 
-  // Monument glow: an aura with rays in the most-picked emotion's colour (once more than 5 memories
-  // have an emotion / slider colour), and light pillars in the most-used reaction's colour (once
-  // its memories have more than 5 reactions). Ties show every tied colour. Colours are set on the team page.
+  // Monument glow: an aura with rays in the most-picked emotion's colour (slider colour on an altar),
+  // once more than 4 memories have one. Ties show every tied colour. Colours are set on the team page.
   glow: {
     enabled: true,
-    minFeelingMemories: 6,   // "more than 5" memories with an emotion
-    minReactions: 6,         // "more than 5" reactions in all
+    minFeelingMemories: 5,   // "more than 4" memories with an emotion / slider colour
     rayCount: 16,
-    pillarCount: 6,
     strength: 0.55,          // 0 = invisible, 1 = very bright
   },
 
@@ -93,6 +90,8 @@ export const CONFIG = {
       glowSizeM: 0.8,         // size of the soft glow around each memory
       pulseSeconds: [3, 7],   // how long one slow brighten-and-dim takes (each memory differs)
       minGlow: 0.35,          // dimmest point of the pulse (never fully dark, so they stay tappable)
+      // The memories with the most emoji reactions shine brighter than the rest.
+      highlight: { count: 2, glowScale: 1.8, coreScale: 1.35, brightness: 1.7 },
     },
     // Colours for memories with no emotion picked. (Emotion colours are set on the team page.)
     colors: { typed: '#ffd36b', document: '#c8a7ff', photo: '#7fd1ff' },

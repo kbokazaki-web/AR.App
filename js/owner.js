@@ -1,7 +1,7 @@
 // Team page. Owners: mount / move / unmount the monument, moderate, manage the team.
 // Moderators: moderate only. Signed-in accounts that aren't on the team can join with an invite code.
 import { supabase, fetchStatue, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset,
-  fetchSettings, saveSetting, fetchScaleColors, setScaleColor, fetchReactionTypes, setReactionEmoji, setReactionColor,
+  fetchSettings, saveSetting, fetchScaleColors, setScaleColor, fetchReactionTypes, setReactionEmoji,
   approveDiscussion, rejectDiscussion, discussionLinks } from './backend.js';
 import { compassText, moveByMeters } from './geo.js';
 import { openReader, closeReader, formatDate, el, emotionTag, feelingTag } from './reader.js';
@@ -441,16 +441,6 @@ async function loadReactionTypes() {
     input.className = 'emoji-input';
     input.setAttribute('aria-label', `Emoji for ${t.label || t.key}`);
     const name = el('span', 'grow small muted', t.label || t.key);
-    // Its colour: monuments glow (light pillars) in the colour of their most-used reaction.
-    const picker = el('input');
-    picker.type = 'color';
-    picker.value = (t.color || '#ffffff').toLowerCase();
-    picker.setAttribute('aria-label', `Glow colour for ${t.label || t.key}`);
-    picker.addEventListener('change', async () => {
-      status('reactions-status', 'Saving...');
-      try { await setReactionColor(t.key, picker.value.toUpperCase()); t.color = picker.value.toUpperCase(); status('reactions-status', `${t.emoji} glows ${picker.value.toUpperCase()} now.`, 'ok'); }
-      catch (err) { picker.value = (t.color || '#ffffff').toLowerCase(); status('reactions-status', friendlyError(err), 'error'); }
-    });
     input.addEventListener('change', async () => {
       const v = input.value.trim();
       if (!v) { input.value = t.emoji; return; }
@@ -458,7 +448,7 @@ async function loadReactionTypes() {
       try { await setReactionEmoji(t.key, v); t.emoji = v; reactionEmoji[t.key] = v; status('reactions-status', `Reaction changed to ${v}.`, 'ok'); }
       catch (err) { input.value = t.emoji; status('reactions-status', friendlyError(err), 'error'); }
     });
-    row.append(input, picker, name);
+    row.append(input, name);
     list.appendChild(row);
   }
 }
