@@ -260,7 +260,7 @@ function addMonument(gltf, floatGltf = null) {
 // Floating piece: hovers above the base, bobbing and slowly turning, and glows: in the monument's
 // top emotion colour once its glow is on (fading between colours on a tie), softly otherwise.
 // ---------------------------------------------------------------------------
-const floating = { lift: 0, pivot: null, rest: null, restBounds: null, materials: [], halo: null, mixer: null, size: 1, colors: [] };
+const floating = { lift: 0, liftSteps: 0, pivot: null, rest: null, restBounds: null, materials: [], halo: null, mixer: null, size: 1, colors: [] };
 
 function addFloatingPiece(gltf, baseBounds) {
   const piece = gltf.scene;
@@ -318,8 +318,9 @@ function animateFloating(t, dt) {
   if (!floating.pivot) return;
   const f = CONFIG.float;
   floating.mixer?.update(dt);
-  // Rises higher once the glow is on (more than 4 memories with an emotion / slider colour), gliding.
-  const liftTarget = floating.colors.length ? floating.size * f.raiseRatio : 0;
+  // Rises a little with each memory that has an emotion / slider colour (1/5, 2/5, ... of the full
+  // rise), and all the way once the glow is on (more than 4). Glides between heights.
+  const liftTarget = floating.size * f.raiseRatio * floating.liftSteps;
   floating.lift += (liftTarget - floating.lift) * Math.min(1, dt / f.raiseSeconds);
   floating.pivot.position.y = floating.rest.y + floating.lift + Math.sin((t / f.bobSeconds) * Math.PI * 2) * floating.size * f.bobRatio;
   floating.pivot.rotation.y += dt * f.spinDegPerSec * DEG;
@@ -472,6 +473,9 @@ function updateMonumentGlow() {
   const emotionColors = cfg.enabled ? topColors(feelings, feelingColor, cfg.minFeelingMemories) : [];
 
   floating.colors = emotionColors;
+  // The floating piece rises a step for each memory with a feeling, fully up once the glow is on.
+  const feelingCount = Object.values(feelings).reduce((a, b) => a + b, 0);
+  floating.liftSteps = emotionColors.length ? 1 : Math.min(feelingCount / cfg.minFeelingMemories, 1);
   const size = modelBounds.getSize(new THREE.Vector3());
   const key = `${emotionColors.join()}|${size.toArray().map((v) => v.toFixed(2)).join()}`;
   if (key === glowState.key) return;

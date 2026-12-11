@@ -33,7 +33,8 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
   slider, or pinch; 20 cm to 1.5 m, remembered on their phone). The team can turn this off.
 - **Base + floating piece**: the monument and every altar are a base on the ground/table plus a piece
   that hovers above its centre, slowly bobbing, turning and glowing: softly at first, then in the top
-  emotion colour once the glow turns on, when it also rises higher (fading between colours on a tie).
+  emotion colour once the glow turns on (fading between colours on a tie). It rises a step with each
+  memory that has an emotion or slider colour, and reaches its highest at 5, when the glow turns on.
   Upload each part separately.
 - **Reactions**: 5 emoji (❤️ 🫂 😢 🤯 😓 by default; the team can change them) on every memory, one of
   each per person (per account, or per device without one). Counts are kept with each memory.
