@@ -27,6 +27,7 @@ const state = {
   gpsError: null,
   started: false,
   emotionKey: '',
+  showAnyway: false,     // show the monument even when GPS says you're probably indoors
   isTeam: false,         // signed in as an owner or moderator (can preview while unmounted)        // colours last used for the memory objects (to notice team changes)
 };
 
@@ -384,11 +385,12 @@ async function refresh() {
 // ---------------------------------------------------------------------------
 // GPS
 // ---------------------------------------------------------------------------
+let fixCount = 0;
 function startGps() {
   if (!navigator.geolocation) { state.gpsError = 'This browser has no location support.'; return; }
   navigator.geolocation.watchPosition(
     (pos) => {
-      state.user = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy };
+      state.user = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, time: pos.timestamp || Date.now(), id: ++fixCount };
       state.gpsError = null;
     },
     (err) => { state.gpsError = err.code === 1 ? 'Location access was blocked. Allow it in your browser settings.' : 'Can’t get your location yet.'; },
@@ -397,19 +399,109 @@ function startGps() {
 }
 
 // Where the phone is, relative to the monument: x = east, z = -north (metres).
+//
+// Phone GPS wobbles by several metres even when you stand still (much more indoors). Moving the
+// camera with every reading makes the monument slide around, so readings go through a small
+// filter that trusts precise readings more than vague ones and assumes people walk, not teleport.
+// The camera then only moves when the filtered position has really changed (a "dead zone"), so
+// the monument stays put while you stand still.
 const cameraTarget = new THREE.Vector3(0, CONFIG.view.cameraHeightM, 20);
 let haveCameraPosition = false;
+const gps = { x: 0, z: 0, variance: null, time: 0, lastId: 0, statueKey: '' };
 
+// Are you walking? The phone's motion sensor shakes in a rhythm when it's carried along. While
+// you stand still the GPS filter assumes you haven't moved, so the monument stays locked in place.
+const motion = { samples: [], available: false };
+window.addEventListener('devicemotion', (e) => {
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x == null) return;
+  motion.available = true;
+  const now = performance.now();
+  motion.samples.push([now, Math.hypot(a.x, a.y, a.z)]);
+  while (motion.samples.length && now - motion.samples[0][0] > 1500) motion.samples.shift();
+});
+function isWalking() {
+  if (!motion.available || motion.samples.length < 10) return null;   // unknown
+  const v = motion.samples.map((x) => x[1]);
+  const mean = v.reduce((a, b) => a + b, 0) / v.length;
+  const sd = Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / v.length);
+  return sd > CONFIG.view.walkingShakeMps2;
+}
+
+function filterGps() {
+  const fix = state.user;
+  const s = state.statue;
+  if (!fix || !s) return;
+  const statueKey = `${s.latitude},${s.longitude}`;
+  if (statueKey !== gps.statueKey) { gps.variance = null; gps.lastId = 0; gps.statueKey = statueKey; haveCameraPosition = false; }
+  if (fix.id === gps.lastId) return;
+  gps.lastId = fix.id;
+
+  const { north, east } = offsetMeters(s.latitude, s.longitude, fix.lat, fix.lon);
+  const accuracy = Math.max(fix.accuracy || 50, 3);
+  const measurementVariance = accuracy * accuracy;
+
+  if (gps.variance === null) {
+    gps.x = east; gps.z = -north; gps.variance = measurementVariance; gps.time = fix.time;
+    return;
+  }
+  // A very vague reading adds nothing once we have a better idea of where you are.
+  if (accuracy > CONFIG.view.ignoreAccuracyM && gps.variance < measurementVariance) return;
+
+  const dt = Math.max(0, (fix.time - gps.time) / 1000);
+  gps.time = fix.time;
+  // How far you may have walked since the last reading: walking pace if the phone is moving,
+  // almost nothing if it's still, in between if this phone has no motion sensor.
+  const walking = isWalking();
+  const speed = walking === null ? CONFIG.view.walkSpeedMps * 0.6 : walking ? CONFIG.view.walkSpeedMps : 0.05;
+  gps.variance += (speed * dt) ** 2;
+  gps.walking = walking;
+  let gain = gps.variance / (gps.variance + measurementVariance);
+  // While walking, follow the GPS closely (phones already smooth it while you move).
+  if (walking && accuracy <= CONFIG.view.outdoorAccuracyM) gain = Math.max(gain, 0.6);
+  gps.x += gain * (east - gps.x);
+  gps.z += gain * (-north - gps.z);
+  gps.variance *= 1 - gain;
+}
+
+/** The filtered position: metres east and north of the monument. */
+function userOffset() {
+  return { east: gps.x, north: -gps.z };
+}
+
+/** How far the camera must stay from the monument's centre, so a bad reading never puts you inside it. */
+function keepOutRadius() {
+  if (!modelBounds) return 2;
+  const r = Math.max(Math.abs(modelBounds.min.x), Math.abs(modelBounds.max.x), Math.abs(modelBounds.min.z), Math.abs(modelBounds.max.z));
+  return r + CONFIG.view.minDistanceM;
+}
+
+const filtered = new THREE.Vector3();
 function updateCameraPosition() {
-  if (!state.user || !state.statue) return;
-  const { north, east } = offsetMeters(state.statue.latitude, state.statue.longitude, state.user.lat, state.user.lon);
-  cameraTarget.set(east, CONFIG.view.cameraHeightM, -north);
+  filterGps();
+  if (gps.variance === null) return;
+  filtered.set(gps.x, CONFIG.view.cameraHeightM, gps.z);
+
+  // Never inside (or right up against) the monument.
+  const flat = Math.hypot(filtered.x, filtered.z);
+  const minR = keepOutRadius();
+  if (flat < minR) {
+    const k = flat > 0.01 ? minR / flat : 1;
+    filtered.x = flat > 0.01 ? filtered.x * k : 0;
+    filtered.z = flat > 0.01 ? filtered.z * k : minR;
+  }
+
   if (!haveCameraPosition) {
+    cameraTarget.copy(filtered);
     camera.position.copy(cameraTarget);
     haveCameraPosition = true;
-  } else {
-    camera.position.lerp(cameraTarget, 0.06); // smooth out GPS jumps
+    return;
   }
+  // Dead zone: ignore changes smaller than the GPS can really tell apart (smaller while walking,
+  // so the monument keeps up with you).
+  const deadZone = gps.walking ? CONFIG.view.deadZoneM * 0.6 : Math.max(CONFIG.view.deadZoneM, 0.35 * (state.user?.accuracy || 0));
+  if (filtered.distanceTo(cameraTarget) > deadZone) cameraTarget.copy(filtered);
+  camera.position.lerp(cameraTarget, 0.04); // glide, don't jump
 }
 
 // ---------------------------------------------------------------------------
@@ -421,6 +513,14 @@ function setBanner(title, text = '') {
 }
 
 const arrow = $('arrow');
+
+// "Show it anyway" for when GPS thinks you're indoors but you want to see it regardless.
+function showAnywayButton(visible) {
+  const b = $('show-anyway');
+  b.hidden = !visible;
+  b.textContent = state.showAnyway ? 'Hide it while indoors' : 'Show it anyway';
+}
+$('show-anyway').addEventListener('click', () => { state.showAnyway = !state.showAnyway; });
 const projected = new THREE.Vector3();
 
 function updateGuidance(orientation) {
@@ -441,8 +541,10 @@ function updateGuidance(orientation) {
   if (!s.mounted) { monument.visible = false; return setBanner('The monument isn’t on display right now.', 'You can still read and add memories.'); }
   if (!state.user) { monument.visible = false; return setBanner('Finding your location...', state.gpsError || 'Step into the open for a better signal.'); }
 
-  const distance = distanceMeters(state.user.lat, state.user.lon, s.latitude, s.longitude);
-  const bearing = bearingDegrees(state.user.lat, state.user.lon, s.latitude, s.longitude);
+  if (gps.variance === null) { monument.visible = false; return setBanner('Finding your location...', 'Step into the open for a better signal.'); }
+  const { north, east } = userOffset();
+  const distance = Math.hypot(north, east);
+  const bearing = (Math.atan2(-east, -north) / DEG + 360) % 360;   // from you toward the monument
 
   if (!orientation.isReady()) {
     monument.visible = false;
@@ -463,12 +565,24 @@ function updateGuidance(orientation) {
     return setBanner(`The monument is ${formatDistance(distance)} ${compassText(bearing)} of you`, s.location_hint || 'Follow the arrow.');
   }
 
+  // Probably indoors (or GPS too vague to place it): a website can't see walls, so the monument
+  // would be drawn right through them. For an outdoor monument, point the way instead.
+  const vague = state.user.accuracy > CONFIG.view.outdoorAccuracyM;
+  if (!s.indoor && vague && !state.showAnyway) {
+    monument.visible = false;
+    showArrow();
+    showAnywayButton(true);
+    return setBanner('Head outside to see the monument',
+      `It's about ${formatDistance(distance)} ${compassText(bearing)} of you. Your location is only accurate to ±${Math.round(state.user.accuracy)} m here, which usually means you're indoors.`);
+  }
+  showAnywayButton(state.showAnyway && vague);
+
   monument.visible = true;
   projected.set(0, Math.max(1, modelBounds.max.y / 2), 0).applyMatrix4(monument.matrixWorld).project(camera);
   const onScreen = projected.z < 1 && Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1;
   if (!onScreen) showArrow();
 
-  const approximate = s.indoor || state.user.accuracy > CONFIG.view.approxAccuracyM;
+  const approximate = s.indoor || vague || state.user.accuracy > CONFIG.view.approxAccuracyM;
   if (approximate) {
     setBanner('Position is approximate', `${s.location_hint ? s.location_hint + ' · ' : ''}GPS ±${Math.round(state.user.accuracy)} m`);
   } else if (!onScreen) {
@@ -504,6 +618,10 @@ $('start-button').addEventListener('click', async () => {
   status.hidden = true;
   try {
     await OrientationCamera.requestPermission();   // iPhone asks here; must be inside the tap
+    // iPhone: the motion sensor (used to tell walking from standing still) has its own permission.
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      await DeviceMotionEvent.requestPermission().catch(() => {});
+    }
     unlockAudio();
     await startCamera();
   } catch (err) {
@@ -604,6 +722,9 @@ if (!navigator.mediaDevices?.getUserMedia) {
   $('start-status').textContent = 'This browser can’t use the camera here. Open the page in Safari (iPhone) or Chrome (Android), over https.';
   $('start-status').hidden = false;
 }
+// For testing: view.html?debug exposes the camera and GPS filter in the browser console.
+if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius };
+
 loadModels();
 loadSound();
 if (isConfigured()) myRole().then((role) => { state.isTeam = Boolean(role); }).catch(() => {});

@@ -90,7 +90,11 @@ $('use-location').addEventListener('click', () => {
       marker.setLatLng([latitude, longitude]);
       map.setView([latitude, longitude], 19);
       updateFacing();
-      status('save-status', `Pin moved to you (GPS ±${Math.round(accuracy)} m). Fine-tune it on the map if needed.`);
+      if (accuracy > 20) {
+        status('save-status', `Pin moved to you, but your location is only accurate to ±${Math.round(accuracy)} m (common indoors). Drag the pin onto the exact spot on the satellite map before mounting.`, 'error');
+      } else {
+        status('save-status', `Pin moved to you (GPS ±${Math.round(accuracy)} m). Fine-tune it on the map if needed.`);
+      }
     },
     () => status('save-status', 'Couldn’t get your location. Allow location access, or drag the pin.', 'error'),
     { enableHighAccuracy: true, timeout: 20000 }

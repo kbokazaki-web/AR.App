@@ -34,6 +34,16 @@ export const CONFIG = {
     approxAccuracyM: 15,     // GPS worse than this: show "position is approximate"
     refreshSeconds: 20,      // how often new memories and statue moves are fetched
     compassOffsetDeg: 0,     // calibration if north seems off on all phones
+
+    // Keeping the monument still (phone GPS wobbles by several metres, more indoors):
+    deadZoneM: 2.5,          // the monument only shifts when your position changes by more than this
+    walkSpeedMps: 1.5,       // how fast people are assumed to walk (used to smooth GPS readings)
+    walkingShakeMps2: 0.6,   // phone shake that counts as walking (below it you're treated as standing still)
+    ignoreAccuracyM: 40,     // readings vaguer than this are ignored once a better one has been seen
+    minDistanceM: 1.5,       // you're never placed closer than this to the monument's edge
+    // Outdoor monuments are hidden (with an arrow pointing the way) when GPS is vaguer than this,
+    // because that usually means you're indoors and it would show through walls.
+    outdoorAccuracyM: 25,
   },
 
   memories: {
