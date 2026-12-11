@@ -48,7 +48,10 @@ export function openReader(memory, options = {}) {
   const overlay = el('div', 'reader-overlay');
   const panel = el('div', 'reader');
   overlay.appendChild(panel);
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeReader(); });
+  // Tapping outside the panel closes it, but not in the first moment after opening (so the tap
+  // that opened it can't also close it).
+  const openedAt = performance.now();
+  overlay.addEventListener('click', (e) => { if (e.target === overlay && performance.now() - openedAt > 400) closeReader(); });
 
   const close = el('button', 'reader-close', '×');
   close.setAttribute('aria-label', 'Close');

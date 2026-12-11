@@ -458,12 +458,15 @@ function openMemory(memory) {
   });
 }
 
-// Tap an orb to read it.
+// Tap a memory to read it. This runs on "click" (after the finger lifts), not on finger-up:
+// opening on finger-up put the reader under the finger just before the phone's own click
+// arrived, and that click closed it again, so only a long press worked.
 const raycaster = new THREE.Raycaster();
 let pointerDown = null;
 canvas.addEventListener('pointerdown', (e) => { pointerDown = { x: e.clientX, y: e.clientY }; });
-canvas.addEventListener('pointerup', (e) => {
-  if (!pointerDown || Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) > 12) return;
+canvas.addEventListener('click', (e) => {
+  // A drag (looking around in the preview) isn't a tap.
+  if (pointerDown && Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) > 12) return;
   const ndc = new THREE.Vector2((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   const hit = raycaster.intersectObjects(tapTargets, false)[0];
@@ -1135,7 +1138,7 @@ if (!navigator.mediaDevices?.getUserMedia) {
   $('start-status').hidden = false;
 }
 // For testing: view.html?debug exposes the camera and GPS filter in the browser console.
-if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius, xr, placeMonument, monument, nodesRoot, moveMemories };
+if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius, xr, placeMonument, monument, nodesRoot, moveMemories, raycaster, tapTargets, THREE };
 
 loadModels();
 loadSound();
