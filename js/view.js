@@ -11,10 +11,13 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 import { CONFIG } from './config.js';
-import { fetchStatue, fetchMemories, isConfigured, reportMemory, fetchEmotions, emotionInfo, fetchSiteAssets, myRole } from './backend.js';
+import {
+  fetchStatue, fetchMemories, isConfigured, reportMemory, fetchEmotions, emotionInfo, fetchSiteAssets, myRole,
+  fetchSettings, fetchDiscussion, fetchScaleColors, scaleInfo,
+} from './backend.js';
 import { offsetMeters, distanceMeters, bearingDegrees, compassText, formatDistance } from './geo.js';
 import { OrientationCamera } from './orientation.js';
-import { openReader, closeReader, formatDate, emotionTag } from './reader.js';
+import { openReader, closeReader, formatDate, feelingTag, openInfo } from './reader.js';
 
 const $ = (id) => document.getElementById(id);
 const DEG = Math.PI / 180;
@@ -32,6 +35,11 @@ const state = {
   emotionKey: '',
   showAnyway: false,     // show the monument even when GPS says you're probably indoors
   xr: false,             // floor-anchored AR session running (Android Chrome)
+  // view.html?d=12 shows discussion 12 as a mini altar instead of the main monument.
+  discussionId: Number(new URLSearchParams(location.search).get('d')) || null,
+  discussion: null,      // the discussion row (title, topic, optional pinned spot)
+  placeMode: 'spot',     // 'spot' = at its GPS spot; 'nearby' = on a table/floor near you
+  settings: null,        // site switches (see the team page)
   statueYaw: 0,          // which way the monument faces, in the north-aligned world
   isTeam: false,         // signed in as an owner or moderator (can preview while unmounted)        // colours last used for the memory objects (to notice team changes)
 };
@@ -98,6 +106,32 @@ scene.add(camera);
 // ---------------------------------------------------------------------------
 // Model (your Unreal export) or a placeholder
 // ---------------------------------------------------------------------------
+// Stand-in for a discussion's mini altar until an altar model is uploaded: a small pedestal with
+// a glowing crystal. Built at monument scale; the whole altar is scaled to CONFIG.altar.heightM.
+function placeholderAltar() {
+  const group = new THREE.Group();
+  const stone = new THREE.MeshStandardMaterial({ color: 0xe6e0d4, roughness: 0.75 });
+  const crystalMat = new THREE.MeshStandardMaterial({ color: 0xbfe3ff, emissive: 0x6fb6ff, emissiveIntensity: 0.6, roughness: 0.15, metalness: 0.1 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.05, 0.35, 48), stone);
+  base.position.y = 0.175;
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, 0.9, 32), stone);
+  column.position.y = 0.8;
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.55, 0.18, 40), stone);
+  top.position.y = 1.34;
+  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), crystalMat);
+  crystal.position.y = 1.78;
+  crystal.scale.set(1, 1.5, 1);
+  crystal.name = 'AltarCrystal';
+  group.add(base, column, top, crystal);
+  group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  const wrapper = new THREE.Group();
+  wrapper.add(group);
+  const clip = new THREE.AnimationClip('altar-spin', 16, [
+    new THREE.NumberKeyframeTrack('AltarCrystal.rotation[y]', [0, 16], [0, Math.PI * 2]),
+  ]);
+  return { scene: wrapper, animations: [clip] };
+}
+
 function placeholderMonument() {
   const group = new THREE.Group();
   const stone = new THREE.MeshStandardMaterial({ color: 0xd8d2c6, roughness: 0.8 });
@@ -143,12 +177,13 @@ async function loadModels() {
   let uploaded = {};
   try { if (isConfigured()) uploaded = await fetchSiteAssets(); } catch (err) { console.warn('Couldn’t check uploaded models', err); }
   const loader = gltfLoader();
+  const altar = Boolean(state.discussionId);
   const [monumentGltf, memoryGltf] = await Promise.all([
-    loadFirst(loader, [uploaded.monument?.url, CONFIG.model.url]),
+    altar ? loadFirst(loader, [uploaded.altar?.url, CONFIG.altar.url]) : loadFirst(loader, [uploaded.monument?.url, CONFIG.model.url]),
     loadFirst(loader, [uploaded.memory?.url, CONFIG.memories.objectUrl]),
   ]);
   prepareMemoryTemplate(memoryGltf);
-  addMonument(monumentGltf || placeholderMonument());
+  addMonument(monumentGltf || (altar ? placeholderAltar() : placeholderMonument()));
 }
 
 // The memory object: centred and scaled so its largest side is CONFIG.memories.objectSizeM.
@@ -176,10 +211,21 @@ function addMonument(gltf) {
   });
   modelRoot.add(model);
 
-  // Sit the model on the ground (lowest point at y = 0).
+  // Sit the model on the ground (lowest point at y = 0). Measured with the monument unscaled.
+  const keepScale = monument.scale.x;
+  monument.scale.setScalar(1);
+  monument.updateMatrixWorld(true);
   modelBounds = new THREE.Box3().setFromObject(model);
   model.position.y -= modelBounds.min.y;
+  model.updateMatrixWorld(true);
   modelBounds = new THREE.Box3().setFromObject(model);
+  monument.scale.setScalar(keepScale);
+
+  // A discussion's altar is small (table-top): scale the whole thing, memories included.
+  if (state.discussionId) {
+    const h = modelBounds.getSize(new THREE.Vector3()).y || 1;
+    monument.scale.setScalar(CONFIG.altar.heightM / h);
+  }
 
   if (gltf.animations?.length) {
     mixer = new THREE.AnimationMixer(model);
@@ -219,6 +265,8 @@ function nodeMaterial(hex) {
 
 // A memory's colour: its emotion's colour (set by the team), else the colour for its format.
 function memoryColor(memory) {
+  const sc = memory.scale ? scaleInfo(memory.scale) : null;
+  if (sc) return sc.color;
   const e = memory.emotion ? emotionInfo(memory.emotion) : null;
   if (e) return e.color;
   return CONFIG.memories.colors[memory.image_path ? 'photo' : memory.format] || '#ffffff';
@@ -446,6 +494,7 @@ function rebuildMemoryNodes({ glide = true } = {}) {
 // Open a memory with a Report button. 3 reports hide it for the owner's review.
 function openMemory(memory) {
   openReader(memory, {
+    reactions: 'interactive',
     onReport: async (m) => {
       const status = await reportMemory(m.id);
       if (status === 'pending') {
@@ -469,9 +518,25 @@ canvas.addEventListener('click', (e) => {
   if (pointerDown && Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) > 12) return;
   const ndc = new THREE.Vector2((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const hit = raycaster.intersectObjects(tapTargets, false)[0];
-  if (hit && monument.visible) openMemory(hit.object.userData.memory);
+  tapScene();
 });
+
+/** After the ray is set: open a memory if one was hit, else the topic if a discussion's altar was hit. */
+function tapScene() {
+  if (!monument.visible) return;
+  const hit = raycaster.intersectObjects(tapTargets, false)[0];
+  if (hit) { openMemory(hit.object.userData.memory); return; }
+  if (state.discussion && raycaster.intersectObject(modelRoot, true).length) openTopic();
+}
+
+function openTopic() {
+  const d = state.discussion;
+  if (!d) return;
+  const actions = [];
+  if (state.settings?.allow_discussion_memories !== false) actions.push({ label: 'Add a memory', href: `add.html?d=${d.id}`, primary: true });
+  actions.push({ label: 'All discussions', href: 'discuss.html' });
+  openInfo({ kicker: 'Discussion', title: d.title, text: d.topic, actions });
+}
 
 // ---------------------------------------------------------------------------
 // Memories list
@@ -499,7 +564,7 @@ $('list-button').addEventListener('click', () => {
     const m = document.createElement('span');
     m.className = 'small muted';
     m.textContent = `${memory.author_name || 'Anonymous'}${memory.image_path ? ' · photo' : ''} · ${formatDate(memory.created_at)}`;
-    const feeling = emotionTag(memory.emotion);
+    const feeling = feelingTag(memory);
     row.append(...[feeling, t, m].filter(Boolean));
     row.addEventListener('click', () => { overlay.remove(); openMemory(memory); });
     panel.appendChild(row);
@@ -515,13 +580,35 @@ $('list-button').addEventListener('click', () => {
 async function refresh() {
   if (!isConfigured()) return;
   try {
-    const [statue, memories, emotions] = await Promise.all([fetchStatue(), fetchMemories(), fetchEmotions({ fresh: true }).catch(() => [])]);
-    state.statue = statue;
+    const d = state.discussionId;
+    const [place, memories, emotions, scales, settings] = await Promise.all([
+      d ? fetchDiscussion(d) : fetchStatue(),
+      fetchMemories(d),
+      fetchEmotions({ fresh: true }).catch(() => []),
+      fetchScaleColors({ fresh: true }).catch(() => []),
+      fetchSettings({ fresh: true }),
+    ]);
+    state.settings = settings;
+    if (d) {
+      state.discussion = place && place.status === 'approved' ? place : null;
+      // A pinned discussion behaves like a small monument at its spot.
+      state.statue = state.discussion
+        ? { id: d, mounted: state.discussion.latitude != null, latitude: state.discussion.latitude, longitude: state.discussion.longitude,
+            heading_deg: 0, indoor: state.discussion.indoor, location_hint: '' }
+        : null;
+      showDiscussionStart();
+    } else {
+      $('hud-add').hidden = settings.allow_main_memories === false;
+      // The team can hide the main monument everywhere (Site settings on the team page).
+      state.statue = place && !settings.main_monument_visible ? { ...place, mounted: false } : place;
+    }
+    const statue = state.statue;
 
-    const emotionKey = emotions.map((e) => e.key + e.color).join();
+    const emotionKey = emotions.map((e) => e.key + e.color).join() + scales.map((x) => x.color).join();
     const changed = memories.length !== state.memories.length
       || emotionKey !== state.emotionKey
-      || memories.some((m, i) => m.id !== state.memories[i]?.id || m.title !== state.memories[i]?.title || m.emotion !== state.memories[i]?.emotion);
+      || memories.some((m, i) => m.id !== state.memories[i]?.id || m.title !== state.memories[i]?.title
+        || m.emotion !== state.memories[i]?.emotion || m.scale !== state.memories[i]?.scale);
     state.emotionKey = emotionKey;
     state.memories = memories;
     if (changed) rebuildMemoryNodes();
@@ -530,7 +617,7 @@ async function refresh() {
     // glTF models face +Z, and +Z is south in this world, hence the half turn.
     const heading = (statue?.heading_deg || 0) + CONFIG.model.headingOffsetDeg;
     state.statueYaw = Math.PI - heading * DEG;
-    monument.rotation.y = state.statueYaw + (state.xr ? xr.alpha : 0);
+    if (state.placeMode === 'spot') monument.rotation.y = state.statueYaw + (state.xr ? xr.alpha : 0);
   } catch (err) {
     console.warn('Refresh failed', err);
   }
@@ -630,7 +717,7 @@ function userOffset() {
 function keepOutRadius() {
   if (!modelBounds) return 2;
   const r = Math.max(Math.abs(modelBounds.min.x), Math.abs(modelBounds.max.x), Math.abs(modelBounds.min.z), Math.abs(modelBounds.max.z));
-  return r + CONFIG.view.minDistanceM;
+  return r * monument.scale.x + (state.discussionId ? CONFIG.altar.minDistanceM : CONFIG.view.minDistanceM);
 }
 
 const filtered = new THREE.Vector3();
@@ -684,6 +771,11 @@ function updateGuidance(orientation) {
   const s = state.statue;
   arrow.hidden = true;
 
+  if (state.demo && state.discussionId) {
+    monument.visible = Boolean(state.discussion);
+    if (!state.discussion) return setBanner('This discussion isn’t available', 'It may be waiting for review or have been removed.');
+    return setBanner(state.discussion.title, 'Drag to look around. Tap the altar to read the topic; tap a memory to read it.');
+  }
   if (state.demo) {
     const unmounted = Boolean(s && !s.mounted);
     monument.visible = !unmounted || state.isTeam;   // the team can preview it before mounting
@@ -693,6 +785,7 @@ function updateGuidance(orientation) {
     return setBanner('Preview', 'Drag to look around; tap an orb to read it. At the real location the monument appears through your camera.');
   }
 
+  if (state.placeMode === 'nearby') return updateNearbyGuidance();
   if (state.xr) return updateXrGuidance(orientation);
 
   if (!isConfigured()) { monument.visible = false; return setBanner('Setup needed', 'Add your Supabase URL and key in js/config.js.'); }
@@ -817,9 +910,16 @@ $('demo-button').addEventListener('click', () => {
   unlockAudio();
   $('start').hidden = true;
   document.body.style.background = 'radial-gradient(circle at 50% 30%, #3a4050, #0f1014 70%)';
-  camera.position.set(0, CONFIG.view.cameraHeightM + 1, 12);
   orbit = new OrbitControls(camera, canvas);
-  orbit.target.set(0, 1.5, 0);
+  if (state.discussionId) {
+    // A table-top altar: look at it from close by.
+    camera.position.set(0, CONFIG.altar.heightM * 1.4, CONFIG.altar.heightM * 3);
+    orbit.target.set(0, CONFIG.altar.heightM * 0.55, 0);
+    orbit.minDistance = 0.3;
+  } else {
+    camera.position.set(0, CONFIG.view.cameraHeightM + 1, 12);
+    orbit.target.set(0, 1.5, 0);
+  }
   orbit.enableDamping = true;
   orbit.maxPolarAngle = Math.PI / 2 - 0.05;
 });
@@ -891,11 +991,15 @@ async function startXr() {
   // Tap an orb to read it (screen taps arrive as XR "select" events).
   xr.controller = renderer.xr.getController(0);
   xr.controller.addEventListener('select', () => {
+    // Nearby mode: the first tap sets the altar down where the ring is.
+    if (state.placeMode === 'nearby' && !xr.placed) {
+      if (xr.reticle.visible) placeNearbyXr();
+      return;
+    }
     xrTmp.m.identity().extractRotation(xr.controller.matrixWorld);
     raycaster.ray.origin.setFromMatrixPosition(xr.controller.matrixWorld);
     raycaster.ray.direction.set(0, 0, -1).applyMatrix4(xrTmp.m);
-    const hit = raycaster.intersectObjects(tapTargets, false)[0];
-    if (hit && monument.visible) openMemory(hit.object.userData.memory);
+    tapScene();
   });
   scene.add(xr.controller);
 
@@ -927,8 +1031,14 @@ async function startXr() {
 document.addEventListener('beforexrselect', (e) => {
   if (e.target.closest && e.target.closest('button, a, input, .reader-overlay, .banner')) e.preventDefault();
 });
-$('xr-replace').addEventListener('click', () => resetPlacement());
-$('xr-exit').addEventListener('click', () => xr.session?.end());
+$('xr-replace').addEventListener('click', () => {
+  if (state.placeMode === 'nearby' && !state.xr) { placeNearbyCamera(); return; }
+  resetPlacement();
+});
+$('xr-exit').addEventListener('click', () => {
+  if (xr.session) xr.session.end();
+  else location.reload();   // camera view: back to the start screen
+});
 
 const compassProbe = new THREE.Object3D();
 
@@ -946,7 +1056,8 @@ function xrFrame(frame) {
     xrTmp.m.fromArray(pose.transform.matrix);
     const upY = xrTmp.m.elements[5];                       // the surface's "up" (y of its y-axis)
     const y = pose.transform.position.y;
-    const isFloor = upY > 0.9 && y < viewerY - 0.4;
+    // Spot mode looks for the floor; nearby mode also accepts tables (any level surface below you).
+    const isFloor = upY > 0.9 && y < viewerY - (state.placeMode === 'nearby' ? 0.15 : 0.4);
     xr.reticle.matrix.copy(xrTmp.m);
     xr.reticle.visible = !xr.placed && isFloor;
     if (isFloor && !xr.placed) {
@@ -956,6 +1067,8 @@ function xrFrame(frame) {
   } else if (xr.reticle) {
     xr.reticle.visible = false;
   }
+
+  if (state.placeMode === 'nearby') return;   // placed by tapping; no GPS or compass needed
 
   // 2. North: compass heading of the phone vs. its heading in AR space.
   orientation.update();
@@ -1055,6 +1168,132 @@ function updateXrGuidance() {
 }
 
 // ---------------------------------------------------------------------------
+// Discussions: "Place it near me" (a mini altar on a table or the floor in front of you)
+//  - Android (AR): point at a table or the floor; tap to set it down where the ring is. It stays.
+//  - Other phones: it's set in front of you, at about table height where you aim (the phone
+//    can't see surfaces here); turn around and it stays in that direction. "Move it here" re-aims.
+// ---------------------------------------------------------------------------
+const nearby = { placed: false, startedAt: 0 };
+
+function faceViewer(dx, dz) {
+  // glTF models face +Z: turn the altar so its front looks back toward you.
+  monument.rotation.y = Math.atan2(-dx, -dz);
+}
+
+function placeNearbyXr() {
+  const p = new THREE.Vector3().setFromMatrixPosition(xr.reticle.matrix);
+  renderer.xr.getCamera().getWorldPosition(xrTmp.v);
+  monument.position.copy(p);
+  faceViewer(p.x - xrTmp.v.x, p.z - xrTmp.v.z);
+  monument.visible = true;
+  xr.placed = true;
+  xr.reticle.visible = false;
+  $('xr-replace').textContent = 'Move it';
+}
+
+function placeNearbyCamera() {
+  const eye = camera.position.clone();
+  const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  const flat = new THREE.Vector3(dir.x, 0, dir.z);
+  if (flat.lengthSq() < 1e-4) flat.set(0, 0, -1);
+  flat.normalize();
+  // Where your aim meets a table-height surface, within reach; otherwise a comfortable distance.
+  const tableY = eye.y - CONFIG.altar.tableDropM;
+  let dist = CONFIG.altar.nearbyDistanceM;
+  if (dir.y < -0.05) dist = THREE.MathUtils.clamp((eye.y - tableY) / -dir.y * Math.hypot(dir.x, dir.z), 0.6, 2.5);
+  monument.position.set(eye.x + flat.x * dist, tableY, eye.z + flat.z * dist);
+  faceViewer(flat.x, flat.z);
+  monument.visible = true;
+  nearby.placed = true;
+  $('xr-replace').textContent = 'Move it here';
+}
+
+async function startNearby() {
+  state.placeMode = 'nearby';
+  monument.visible = false;
+  if (xr.supported) {
+    try {
+      unlockAudio();
+      await startXr();
+      state.started = true;
+      $('start').hidden = true;
+      $('xr-replace').textContent = 'Move it';
+      return;
+    } catch (err) {
+      console.warn('AR session failed; using the camera view instead.', err);
+    }
+  }
+  await OrientationCamera.requestPermission();
+  unlockAudio();
+  await startCamera();
+  orientation.start();
+  camera.position.set(0, CONFIG.view.cameraHeightM, 0);
+  nearby.placed = false;
+  nearby.startedAt = performance.now();
+  state.started = true;
+  $('start').hidden = true;
+  $('xr-buttons').hidden = false;
+  $('xr-replace').textContent = 'Place here';
+  $('xr-exit').textContent = 'Exit';
+}
+
+$('nearby-button').addEventListener('click', async () => {
+  const status = $('start-status');
+  status.hidden = true;
+  try {
+    await startNearby();
+  } catch (err) {
+    status.textContent = /NotAllowed|Permission|not allowed/i.test(String(err?.name || err?.message || err))
+      ? 'Camera or motion access was blocked. Allow both for this site in your browser settings, then reload.'
+      : `Couldn’t start: ${err?.message || err}`;
+    status.hidden = false;
+  }
+});
+
+function updateNearbyGuidance() {
+  arrow.hidden = true;
+  showAnywayButton(false);
+  if (!state.discussion) { monument.visible = false; return setBanner('This discussion isn’t available', 'It may be waiting for review or have been removed.'); }
+  const placed = state.xr ? xr.placed : nearby.placed;
+  if (!placed) {
+    return setBanner(state.xr ? 'Point at a table or the floor' : 'Aim at a table or the floor in front of you',
+      state.xr ? 'When the ring appears where you want it, tap to set the altar down.' : 'Then tap Place here.');
+  }
+  setBanner(state.discussion.title, `${state.memories.length} ${state.memories.length === 1 ? 'memory' : 'memories'}. Tap the altar to read the topic.`);
+}
+
+/** Start screen and buttons for a discussion (view.html?d=..). Called on every refresh. */
+function showDiscussionStart() {
+  const d = state.discussion;
+  const settings = state.settings || {};
+  $('hud-add').href = `add.html?d=${state.discussionId}`;
+  $('hud-add').hidden = !d || settings.allow_discussion_memories === false;
+  if ($('start').hidden) return;
+  $('start-heading').textContent = d ? 'Mini altar' : 'Discussion not available';
+  $('start-discussion').hidden = !d;
+  $('start-links').hidden = false;
+  if (!d) {
+    $('start-intro').textContent = 'This discussion may be waiting for the team’s review, or it was removed.';
+    ['start-button', 'nearby-button', 'nearby-note', 'start-note'].forEach((id) => { $(id).hidden = true; });
+    return;
+  }
+  $('start-d-title').textContent = d.title;
+  $('start-d-topic').textContent = d.topic;
+  const pinned = d.latitude != null;
+  const canNearby = settings.allow_nearby_altars !== false;
+  $('nearby-button').hidden = !canNearby;
+  $('nearby-note').hidden = !canNearby;
+  $('start-button').hidden = !pinned;
+  $('start-button').textContent = 'Go to its pinned spot';
+  $('start-button').className = canNearby ? 'block' : 'primary block';
+  $('start-note').hidden = true;
+  $('start-intro').textContent = pinned
+    ? `Open it on a table near you, or go to the spot it’s pinned to${d.indoor ? ' (indoors)' : ''}. Tap the altar to read the topic; tap a glowing memory to read it.`
+    : 'Open it on a table or the floor near you. Tap the altar to read the topic; tap a glowing memory to read it.';
+  if (!canNearby && !pinned) $('start-intro').textContent = 'Opening altars nearby is switched off right now. Try the preview.';
+}
+
+// ---------------------------------------------------------------------------
 // Full screen: hide the title, banner and buttons so only the camera view
 // (or the monument in preview) shows. Also asks the browser for real full
 // screen where it allows it (not on iPhone, where the page just hides its UI).
@@ -1090,6 +1329,9 @@ renderer.setAnimationLoop(() => {
     filterGps();
     const frame = renderer.xr.getFrame();
     if (frame) xrFrame(frame);
+  } else if (state.started && state.placeMode === 'nearby') {
+    orientation.update();                       // turning the phone looks around; the altar stays put
+    if (!nearby.placed && orientation.hasSensors() && performance.now() - nearby.startedAt > 800) placeNearbyCamera();
   } else if (state.started) {
     orientation.update();
     updateCameraPosition();

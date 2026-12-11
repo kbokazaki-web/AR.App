@@ -16,7 +16,24 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 | `view.html` | Visitors | The AR view at the monument's location; "Preview without being there" for desktop |
 | `login.html` | Everyone | One sign-in page: sign in, create an account, forgot password (opened from the **Sign in** button at the top of every page) |
 | `account.html` | Visitors (optional) | Create an account or sign in; edit or delete your own memories; change password; delete account |
+| `discuss.html` | Everyone | Discussions: list, start one (title + topic, optionally pinned to a spot), share link + QR codes |
+| `view.html?d=ID` | Everyone | A discussion's mini altar: place it on a table/floor near you, or go to its pinned spot; tap the altar for the topic |
+| `add.html?d=ID` | Everyone | Add a memory to a discussion, with an 8-step positive-to-negative slider instead of emotions |
 | `owner.html` | The team | Owners: place/move/unmount the monument, manage the team. Owners and moderators: review queue, reject, forgive addresses, banned words |
+
+## Discussions, reactions and site settings
+
+- **Discussions** are mini altars (about 50 cm tall) with a title and a topic. Anyone can start one;
+  it can optionally be pinned to where they're standing. Anyone can open any discussion on a table or
+  the floor near them: on Android (AR) you tap to set it down on a detected surface and it stays put;
+  on other phones it's placed in front of you at about table height. Tapping the altar shows the topic.
+  Memories in a discussion use an 8-step slider (1 very positive ... 8 very negative); the team sets the
+  8 colours. The team can upload an altar model (Unreal models > Mini altar).
+- **Reactions**: 5 emoji (❤️ 🫂 😢 🤯 😓 by default; the team can change them) on every memory, one of
+  each per person (per account, or per device without one). Counts are kept with each memory.
+- **Site settings** (team page, owners and moderators): switches for photo / discussion / all-memory
+  approval, showing the main monument, and what visitors can do (add memories, start discussions, pin
+  them, open altars nearby, photos, documents, reactions, creating accounts). The database enforces them.
 
 ## Emotions and models
 

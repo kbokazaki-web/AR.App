@@ -17,7 +17,7 @@
       <p class="muted">An account is optional. With one, you can come back to edit or delete the memories you add while signed in.</p>
       <div class="signin-choice">
         <a class="button primary block" href="login.html?next=account.html">Sign in</a>
-        <a class="button block" href="login.html?mode=signup&amp;next=account.html">Create account</a>
+        <a class="button block signup-link" href="login.html?mode=signup&amp;next=account.html">Create account</a>
       </div>
       <div id="auth-status" class="status" hidden></div>
     </section>
@@ -43,6 +43,12 @@
       </div>
 
       <div class="card">
+        <h2>Discussions you've started</h2>
+        <div id="disc-status" class="status" hidden></div>
+        <div id="my-discussions"></div>
+      </div>
+
+      <div class="card">
         <h2>Change password</h2>
         <label for="new-password">New password</label>
         <input type="password" id="new-password" autocomplete="new-password">
@@ -61,6 +67,7 @@
     </section>
   </main>
 
+  <script type="module" src="js/account-status.js"></script>
   <script type="module" src="js/account.js"></script>
 </body>
 </html>

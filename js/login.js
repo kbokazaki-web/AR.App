@@ -1,6 +1,7 @@
 // One sign-in page for visitors and the team: sign in, create an account, reset a password.
 import {
   supabase, isConfigured, friendlyError, currentUser, myRole, signIn, signUp, signOut, changePassword, requestPasswordReset,
+  fetchSettings,
 } from './backend.js';
 
 const $ = (id) => document.getElementById(id);
@@ -120,6 +121,12 @@ $('already-signout').addEventListener('click', async () => { await signOut(); lo
 // Boot
 // ---------------------------------------------------------------------------
 async function boot() {
+  // The team can switch off account creation (Site settings).
+  if (isConfigured() && !(await fetchSettings()).allow_signups) {
+    mode = 'signin';
+    document.querySelector('[data-mode="signup"]').hidden = true;
+    document.querySelector('.tabs').style.gridTemplateColumns = '1fr';
+  }
   setMode(mode);
 
   // An email link that didn't work (expired or already used).

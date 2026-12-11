@@ -1,5 +1,7 @@
 // The "read a memory" panel, shared by the viewer and the owner page.
-import { photoUrl, hasReported, emotionInfo } from './backend.js';
+import {
+  photoUrl, hasReported, emotionInfo, scaleInfo, fetchReactionTypes, fetchSettings, myReactions, reactToMemory, friendlyError,
+} from './backend.js';
 
 const FORMAT_LABEL = { typed: 'Written', document: 'Document' };
 
@@ -30,7 +32,108 @@ export function emotionTag(key) {
   return tag;
 }
 
+/** A coloured dot + slider label (discussion memories), or null. Call fetchScaleColors() first. */
+export function scaleTag(level) {
+  const sc = level ? scaleInfo(level) : null;
+  if (!sc) return null;
+  const tag = el('span', 'emotion-tag');
+  tag.style.color = sc.color;
+  const dot = el('span', 'dot');
+  dot.style.background = sc.color;
+  tag.append(dot, `${sc.label} (${sc.level})`);
+  return tag;
+}
+
+/** The emotion (main monument) or slider (discussions) tag for a memory, or null. */
+export function feelingTag(memory) {
+  return memory.scale ? scaleTag(memory.scale) : emotionTag(memory.emotion);
+}
+
+/**
+ * The emoji reaction row. interactive: tap to add/take back your reaction (viewer);
+ * otherwise it just shows the counts (team page, your memories).
+ */
+export async function reactionRow(memory, { interactive = true } = {}) {
+  const row = el('div', 'reactions');
+  let types = [];
+  let settings = { allow_reactions: true };
+  try { [types, settings] = await Promise.all([fetchReactionTypes(), fetchSettings()]); } catch { return row; }
+  if (!types.length) return row;
+  const canReact = interactive && settings.allow_reactions && memory.status !== 'pending';
+  const mine = canReact ? await myReactions([memory.id]) : new Set();
+  const counts = { ...(memory.reactions || {}) };
+
+  for (const t of types) {
+    const b = el('button', 'reaction');
+    b.type = 'button';
+    b.title = t.label || t.key;
+    b.setAttribute('aria-label', `${t.label || t.key}: ${counts[t.key] || 0}`);
+    const draw = () => {
+      b.replaceChildren(el('span', 'reaction-emoji', t.emoji), el('span', 'reaction-count', String(counts[t.key] || 0)));
+      b.classList.toggle('mine', mine.has(`${memory.id}:${t.key}`));
+      b.setAttribute('aria-pressed', String(mine.has(`${memory.id}:${t.key}`)));
+    };
+    draw();
+    if (canReact) {
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          const result = await reactToMemory(memory.id, t.key);
+          Object.keys(counts).forEach((k) => delete counts[k]);
+          Object.assign(counts, result.counts || {});
+          memory.reactions = { ...counts };
+          if (result.mine) mine.add(`${memory.id}:${t.key}`); else mine.delete(`${memory.id}:${t.key}`);
+          row.querySelectorAll('button.reaction').forEach((x) => x.dispatchEvent(new Event('redraw')));
+        } catch (err) {
+          alert(friendlyError(err));
+        } finally {
+          b.disabled = false;
+        }
+      });
+      b.addEventListener('redraw', draw);
+    } else {
+      b.disabled = true;
+    }
+    row.appendChild(b);
+  }
+  return row;
+}
+
 let current = null;
+
+/**
+ * A simple panel (same look as the memory reader): heading, text, and link/buttons.
+ * actions: [{ label, href } | { label, onClick, primary }]
+ */
+export function openInfo({ kicker = '', title = '', text = '', actions = [] }) {
+  closeReader();
+  const overlay = el('div', 'reader-overlay');
+  const panel = el('div', 'reader');
+  overlay.appendChild(panel);
+  const openedAt = performance.now();
+  overlay.addEventListener('click', (e) => { if (e.target === overlay && performance.now() - openedAt > 400) closeReader(); });
+  const close = el('button', 'reader-close', '×');
+  close.setAttribute('aria-label', 'Close');
+  close.addEventListener('click', closeReader);
+  panel.appendChild(close);
+  if (kicker) panel.appendChild(el('p', 'tag', kicker));
+  panel.appendChild(el('h2', null, title));
+  const body = el('div', 'reader-body');
+  String(text).split(/\n{2,}/).forEach((para) => body.appendChild(el('p', null, para)));
+  panel.appendChild(body);
+  if (actions.length) {
+    const row = el('div', 'row');
+    row.style.marginTop = '14px';
+    for (const a of actions) {
+      const b = a.href ? el('a', `button${a.primary ? ' primary' : ''}`, a.label) : el('button', a.primary ? 'primary' : null, a.label);
+      if (a.href) b.href = a.href; else { b.type = 'button'; b.addEventListener('click', a.onClick); }
+      row.appendChild(b);
+    }
+    panel.appendChild(row);
+  }
+  document.body.appendChild(overlay);
+  current = overlay;
+}
 
 export function closeReader() {
   current?.remove();
@@ -60,7 +163,7 @@ export function openReader(memory, options = {}) {
 
   panel.appendChild(el('p', `tag tag-${memory.image_path ? 'photo' : memory.format}`,
     `${FORMAT_LABEL[memory.format] || 'Memory'}${memory.image_path ? ' + photo' : ''}`));
-  const feeling = emotionTag(memory.emotion);
+  const feeling = feelingTag(memory);
   if (feeling) panel.appendChild(feeling);
   panel.appendChild(el('h2', null, memory.title || 'Untitled memory'));
 
@@ -78,6 +181,13 @@ export function openReader(memory, options = {}) {
   const body = el('div', 'reader-body');
   (memory.body || '').split(/\n{2,}/).forEach((para) => body.appendChild(el('p', null, para)));
   panel.appendChild(body);
+
+  // Emoji reactions (filled in once loaded).
+  if (options.reactions !== false) {
+    const slot = el('div');
+    panel.appendChild(slot);
+    reactionRow(memory, { interactive: options.reactions === 'interactive' }).then((row) => slot.replaceWith(row));
+  }
 
   if (options.extra) options.extra(panel);
 

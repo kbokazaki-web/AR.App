@@ -3,7 +3,7 @@
 //   signed in:  "Signed in as you@email (Owner) · Your memories · Team page · Sign out"
 // Pages add <p class="account-status"></p> (one or more) and load this file.
 // The home page's Sign in card (id="signin-card") also switches to the signed-in view.
-import { supabase, isConfigured, currentUser, myRole, signOut } from './backend.js';
+import { supabase, isConfigured, currentUser, myRole, signOut, fetchSettings } from './backend.js';
 
 const ROLE_NAME = { owner: 'Owner', moderator: 'Moderator' };
 const here = location.pathname.split('/').pop() || 'index.html';
@@ -36,11 +36,16 @@ function fill(line, items) {
 async function render() {
   const user = isConfigured() ? await currentUser() : null;
   const role = user ? await myRole() : null;
+  const settings = isConfigured() ? await fetchSettings() : { allow_signups: true };
+  // The team can switch off account creation (Site settings): hide every "Create account" link.
+  document.querySelectorAll('.signup-link').forEach((a) => { a.hidden = !settings.allow_signups; });
   const next = ['index.html', 'login.html'].includes(here) ? '' : `?next=${encodeURIComponent(here)}`;
 
   for (const line of document.querySelectorAll('.account-status')) {
     if (!user) {
-      fill(line, [link(`login.html${next}`, 'Sign in'), link(`login.html?mode=signup${next ? `&next=${encodeURIComponent(here)}` : ''}`, 'Create account')]);
+      const items = [link(`login.html${next}`, 'Sign in')];
+      if (settings.allow_signups) items.push(link(`login.html?mode=signup${next ? `&next=${encodeURIComponent(here)}` : ''}`, 'Create account'));
+      fill(line, items);
     } else {
       const who = document.createElement('span');
       who.textContent = `Signed in as ${user.email}${role ? ` (${ROLE_NAME[role]})` : ''}`;

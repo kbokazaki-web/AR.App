@@ -19,6 +19,16 @@ export const CONFIG = {
     placeholderHeightM: 1.83,   // height of the stand-in sculpture shown until a monument is uploaded (about 6 ft)
   },
 
+  // Discussions' mini altars (small, table-top). Owners can upload an altar model on the team page;
+  // otherwise this file, otherwise a stand-in pedestal with a glowing crystal.
+  altar: {
+    url: 'assets/altar.glb',
+    heightM: 0.5,            // how tall an altar is (its memories scale with it)
+    tableDropM: 0.6,         // "Place it near me" without AR tracking: set it this far below your eyes (about table height)
+    nearbyDistanceM: 1.0,    // ... and this far in front of you when you aren't aiming down at something
+    minDistanceM: 0.6,       // at a pinned spot, you're never placed closer than this to its edge
+  },
+
   // Ambient sound exported from Unreal (.mp3 or .m4a). Leave url empty for no sound.
   // It's positional: louder near the monument.
   sound: {

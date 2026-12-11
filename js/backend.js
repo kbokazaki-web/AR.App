@@ -16,13 +16,17 @@ export async function fetchStatue() {
   return data;
 }
 
-/** Approved memories, in arrival order (slot_index never changes, so positions on the monument are permanent). */
-export async function fetchMemories() {
-  const { data, error } = await supabase
+/**
+ * Approved memories, in arrival order (slot_index never changes, so positions are permanent).
+ * discussionId: a discussion's memories; leave out for the main monument's.
+ */
+export async function fetchMemories(discussionId = null) {
+  let query = supabase
     .from('memories')
-    .select('id, slot_index, format, title, body, author_name, image_path, source_file_name, created_at, emotion')
-    .eq('status', 'approved')
-    .order('slot_index', { ascending: true });
+    .select('id, slot_index, format, title, body, author_name, image_path, source_file_name, created_at, emotion, discussion_id, scale, reactions')
+    .eq('status', 'approved');
+  query = discussionId ? query.eq('discussion_id', discussionId) : query.is('discussion_id', null);
+  const { data, error } = await query.order('slot_index', { ascending: true });
   if (error) throw error;
   return data ?? [];
 }
@@ -84,7 +88,7 @@ export async function photoUrl(path) {
  * Sends a memory. Returns 'approved' (it's on the monument now) or 'pending' (waiting for the owner).
  * format: 'typed' | 'document'
  */
-export async function addMemory({ format, title, body, authorName = '', photoBlob = null, sourceFileName = null, emotion = null }) {
+export async function addMemory({ format, title, body, authorName = '', photoBlob = null, sourceFileName = null, emotion = null, discussionId = null, scale = null }) {
   const imagePath = photoBlob ? await uploadPhoto(photoBlob) : null;
   const { data, error } = await supabase.rpc('add_memory', {
     p_format: format,
@@ -94,6 +98,8 @@ export async function addMemory({ format, title, body, authorName = '', photoBlo
     p_image_path: imagePath,
     p_source_file_name: sourceFileName,
     p_emotion: emotion || null,
+    p_discussion_id: discussionId || null,
+    p_scale: scale || null,
   });
   if (error) throw error;
   return data;
@@ -187,10 +193,10 @@ export async function fetchMyMemories() {
 }
 
 /** Returns 'approved' or 'pending' (flagged edits wait for review). */
-export async function editMyMemory(id, { title, body, authorName, emotion }) {
+export async function editMyMemory(id, { title, body, authorName, emotion, scale }) {
   const { data, error } = await supabase.rpc('edit_my_memory', {
     p_memory_id: id, p_title: (title || '').trim(), p_body: (body || '').trim(), p_author_name: (authorName || '').trim() || null,
-    p_emotion: emotion || null,
+    p_emotion: emotion || null, p_scale: scale || null,
   });
   if (error) throw error;
   return data;
@@ -275,9 +281,196 @@ export async function removeSiteAsset(name) {
   if (previous?.path) await supabase.storage.from(ASSET_BUCKET).remove([previous.path]);
 }
 
+// ---------------------------------------------------------------------------
+// Site settings: on/off switches the team flips on the team page
+// ---------------------------------------------------------------------------
+export const SETTINGS_DEFAULTS = {
+  main_monument_visible: true, allow_main_memories: true, allow_discussions: true, allow_discussion_memories: true,
+  allow_pinning: true, allow_nearby_altars: true, allow_photos: true, allow_documents: true, allow_reactions: true,
+  allow_signups: true, approve_photos: true, approve_discussions: false, approve_all_memories: false,
+};
+let settingsCache = null;
+
+/** The current switches (defaults if they can't be loaded). */
+export async function fetchSettings({ fresh = false } = {}) {
+  if (settingsCache && !fresh) return settingsCache;
+  try {
+    const { data, error } = await supabase.from('site_settings').select('*').eq('id', 1).maybeSingle();
+    if (error) throw error;
+    settingsCache = { ...SETTINGS_DEFAULTS, ...(data || {}) };
+  } catch {
+    settingsCache = { ...SETTINGS_DEFAULTS };
+  }
+  return settingsCache;
+}
+
+export async function saveSetting(key, value) {
+  const { data, error } = await supabase.from('site_settings').update({ [key]: value, updated_at: new Date().toISOString() }).eq('id', 1).select();
+  if (error) throw error;
+  if (!data?.length) throw new Error('Only the team can change settings.');
+  settingsCache = { ...SETTINGS_DEFAULTS, ...data[0] };
+  return settingsCache;
+}
+
+// ---------------------------------------------------------------------------
+// Discussions (mini altars)
+// ---------------------------------------------------------------------------
+export async function fetchDiscussions() {
+  const { data, error } = await supabase.from('discussions')
+    .select('id, title, topic, status, latitude, longitude, indoor, created_at')
+    .eq('status', 'approved').order('created_at', { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+/** One discussion (approved, or your own / any for the team), or null. */
+export async function fetchDiscussion(id) {
+  const { data, error } = await supabase.from('discussions')
+    .select('id, title, topic, status, latitude, longitude, indoor, created_at').eq('id', id).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+/** How many approved memories each discussion has: { id: count }. */
+export async function fetchDiscussionCounts() {
+  const { data, error } = await supabase.from('memories').select('discussion_id').eq('status', 'approved').not('discussion_id', 'is', null);
+  if (error) return {};
+  const counts = {};
+  for (const r of data ?? []) counts[r.discussion_id] = (counts[r.discussion_id] || 0) + 1;
+  return counts;
+}
+
+/** Returns { id, status: 'approved' | 'pending' }. */
+export async function createDiscussion({ title, topic, latitude = null, longitude = null, indoor = false }) {
+  const { data, error } = await supabase.rpc('create_discussion', {
+    p_title: (title || '').trim(), p_topic: (topic || '').trim(),
+    p_latitude: latitude, p_longitude: longitude, p_indoor: Boolean(indoor),
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function reportDiscussion(id) {
+  const { data, error } = await supabase.rpc('report_discussion', { p_discussion_id: id, p_reason: null });
+  if (error) throw error;
+  return data;
+}
+
+/** Your own discussions (signed in), any status. */
+export async function fetchMyDiscussions() {
+  const user = await currentUser();
+  if (!user) return [];
+  const { data, error } = await supabase.from('discussions').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+async function removePhotosOfDiscussion(id) {
+  const { data } = await supabase.from('memories').select('image_path').eq('discussion_id', id).not('image_path', 'is', null);
+  const paths = (data ?? []).map((r) => r.image_path).filter(Boolean);
+  if (paths.length) await supabase.storage.from(PHOTO_BUCKET).remove(paths);
+}
+
+export async function deleteMyDiscussion(id) {
+  await removePhotosOfDiscussion(id);
+  const { error } = await supabase.rpc('delete_my_discussion', { p_discussion_id: id });
+  if (error) throw error;
+}
+
+export async function approveDiscussion(id) {
+  const { error } = await supabase.rpc('approve_discussion', { p_discussion_id: id });
+  if (error) throw error;
+}
+
+/** Team: deletes the discussion, its memories and their photos, and adds a strike to whoever started it. */
+export async function rejectDiscussion(id) {
+  await removePhotosOfDiscussion(id);
+  const { error } = await supabase.rpc('reject_discussion', { p_discussion_id: id });
+  if (error) throw error;
+}
+
+/** Links for sharing a discussion. */
+export function discussionLinks(id) {
+  return {
+    view: new URL(`view.html?d=${id}`, location.href).href,
+    add: new URL(`add.html?d=${id}`, location.href).href,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The 8 slider colours (1 = very positive ... 8 = very negative)
+// ---------------------------------------------------------------------------
+let scaleList = [];
+export async function fetchScaleColors({ fresh = false } = {}) {
+  if (scaleList.length && !fresh) return scaleList;
+  const { data, error } = await supabase.from('scale_colors').select('level, label, color').order('level');
+  if (error) throw error;
+  scaleList = data ?? [];
+  return scaleList;
+}
+export function scaleInfo(level) {
+  return scaleList.find((s) => s.level === Number(level)) || null;
+}
+export async function setScaleColor(level, { color, label }) {
+  const changes = { updated_at: new Date().toISOString() };
+  if (color) changes.color = color;
+  if (label) changes.label = label;
+  const { data, error } = await supabase.from('scale_colors').update(changes).eq('level', level).select();
+  if (error) throw error;
+  if (!data?.length) throw new Error('Only the team can change colours.');
+  scaleList = scaleList.map((s) => (s.level === level ? { ...s, ...changes } : s));
+}
+
+// ---------------------------------------------------------------------------
+// Emoji reactions
+// ---------------------------------------------------------------------------
+let reactionList = [];
+export async function fetchReactionTypes({ fresh = false } = {}) {
+  if (reactionList.length && !fresh) return reactionList;
+  const { data, error } = await supabase.from('reaction_types').select('key, emoji, label, sort').order('sort');
+  if (error) throw error;
+  reactionList = data ?? [];
+  return reactionList;
+}
+export function reactionTypes() { return reactionList; }
+
+export async function setReactionEmoji(key, emoji) {
+  const { data, error } = await supabase.from('reaction_types').update({ emoji, updated_at: new Date().toISOString() }).eq('key', key).select();
+  if (error) throw error;
+  if (!data?.length) throw new Error('Only the team can change reactions.');
+  reactionList = reactionList.map((r) => (r.key === key ? { ...r, emoji } : r));
+}
+
+/** A random id kept on this device, so people without an account count once per reaction. */
+export function deviceId() {
+  const KEY = 'memoryspace.device';
+  try {
+    let id = localStorage.getItem(KEY);
+    if (!id) { id = crypto.randomUUID(); localStorage.setItem(KEY, id); }
+    return id;
+  } catch {
+    return (window.__msDevice ||= crypto.randomUUID());
+  }
+}
+
+/** Adds your reaction, or takes it back if you'd already given it. Returns { counts, mine }. */
+export async function reactToMemory(memoryId, reaction) {
+  const { data, error } = await supabase.rpc('react_memory', { p_memory_id: memoryId, p_reaction: reaction, p_device: deviceId() });
+  if (error) throw error;
+  return data;
+}
+
+/** Reactions you've given for these memories: Set of "memoryId:reaction". */
+export async function myReactions(memoryIds) {
+  if (!memoryIds.length) return new Set();
+  const { data, error } = await supabase.rpc('my_reactions', { p_memory_ids: memoryIds, p_device: deviceId() });
+  if (error) return new Set();
+  return new Set((data ?? []).map((r) => `${r.memory_id}:${r.reaction}`));
+}
+
 export function friendlyError(err) {
   const msg = (err && (err.message || err.error_description)) || String(err);
-  const coded = msg.match(/^(BLOCKED|RATE|TOO_LONG):\s*(.*)$/);
+  const coded = msg.match(/^(BLOCKED|RATE|TOO_LONG|CLOSED):\s*(.*)$/);
   if (coded) return coded[2];
   if (/Failed to fetch|NetworkError|network/i.test(msg)) return 'No connection. Check your internet and try again.';
   if (/exceeded the maximum allowed size|Payload too large|413/i.test(msg)) return 'That file is too big (the limit is 50 MB). Reduce polygons or texture sizes in Unreal and export again.';

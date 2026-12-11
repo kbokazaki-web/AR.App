@@ -1,8 +1,10 @@
 // Team page. Owners: mount / move / unmount the monument, moderate, manage the team.
 // Moderators: moderate only. Signed-in accounts that aren't on the team can join with an invite code.
-import { supabase, fetchStatue, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset } from './backend.js';
+import { supabase, fetchStatue, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset,
+  fetchSettings, saveSetting, fetchScaleColors, setScaleColor, fetchReactionTypes, setReactionEmoji,
+  approveDiscussion, rejectDiscussion, discussionLinks } from './backend.js';
 import { compassText, moveByMeters } from './geo.js';
-import { openReader, closeReader, formatDate, el, emotionTag } from './reader.js';
+import { openReader, closeReader, formatDate, el, emotionTag, feelingTag } from './reader.js';
 
 const $ = (id) => document.getElementById(id);
 const L = window.L; // Leaflet (loaded by owner.html)
@@ -146,7 +148,14 @@ function renderMountState() {
 // ---------------------------------------------------------------------------
 // Moderation: review queue, approved memories, strikes, banned words
 // ---------------------------------------------------------------------------
+let discussionTitles = {};
+let reactionEmoji = {};
+function reactionSummary(reactions) {
+  return Object.entries(reactions || {}).filter(([, n]) => n > 0).map(([k, n]) => `${reactionEmoji[k] || k} ${n}`).join(' ');
+}
+
 const REASON_TEXT = {
+  review: 'approval is switched on',
   photo: 'has a photo',
   words: 'flagged words or contact details',
   address: 'address has strikes',
@@ -190,9 +199,12 @@ function memoryRow(memory, pending) {
 
   const info = el('div', 'grow');
   info.appendChild(el('p', null, memory.title || 'Untitled'));
-  const feeling = emotionTag(memory.emotion);
+  const feeling = feelingTag(memory);
   if (feeling) info.appendChild(feeling);
   const metaBits = [memory.author_name || 'Anonymous', formatDate(memory.created_at)];
+  if (memory.discussion_id) metaBits.unshift(`in “${discussionTitles[memory.discussion_id] || 'a discussion'}”`);
+  const reacted = Object.values(memory.reactions || {}).reduce((a, b) => a + b, 0);
+  if (reacted) metaBits.push(reactionSummary(memory.reactions));
   if (pending && memory.review_reason) metaBits.push(describeReasons(memory.review_reason));
   if (!pending && memory.report_count) metaBits.push(`⚑ ${memory.report_count}`);
   info.appendChild(el('p', 'small muted', metaBits.join(' · ')));
@@ -200,6 +212,7 @@ function memoryRow(memory, pending) {
 
   const read = el('button', null, 'Read');
   read.addEventListener('click', () => openReader(memory, {
+    reactions: 'counts',
     extra: (panel) => {
       const buttons = el('div', 'row');
       buttons.style.marginTop = '14px';
@@ -317,12 +330,204 @@ async function loadEmotionColors() {
 }
 
 // ---------------------------------------------------------------------------
+// Site settings (owners and moderators): on/off switches, enforced by the database
+// ---------------------------------------------------------------------------
+const SETTING_GROUPS = [
+  ['Approval', [
+    ['approve_photos', 'Photos need approval', 'Memories with a photo wait for the team before they appear.'],
+    ['approve_discussions', 'New discussions need approval', 'Every new discussion waits for the team.'],
+    ['approve_all_memories', 'All new memories need approval', 'Every memory (with or without a photo) waits for the team.'],
+  ]],
+  ['Main monument', [
+    ['main_monument_visible', 'Show the main monument at its spot', 'Off hides it for visitors everywhere (the team can still preview it).'],
+    ['allow_main_memories', 'Visitors can add memories to it', ''],
+  ]],
+  ['Discussions', [
+    ['allow_discussions', 'Visitors can start discussions', ''],
+    ['allow_discussion_memories', 'Visitors can add memories to discussions', ''],
+    ['allow_pinning', 'New discussions can be pinned to a spot', ''],
+    ['allow_nearby_altars', 'Altars can be opened on a table nearby', 'Off: discussions only show at their pinned spot (and in the preview).'],
+  ]],
+  ['What visitors can do', [
+    ['allow_photos', 'Add a photo to a memory', ''],
+    ['allow_documents', 'Bring text from a document', ''],
+    ['allow_reactions', 'React with emoji', ''],
+    ['allow_signups', 'Create accounts', 'Off hides "Create account" on the website. (To stop sign-ups completely, also turn off "Allow new users to sign up" in Supabase.)'],
+  ]],
+];
+
+async function loadSettings() {
+  const list = $('settings-list');
+  list.replaceChildren();
+  const settings = await fetchSettings({ fresh: true });
+  for (const [group, items] of SETTING_GROUPS) {
+    list.appendChild(el('h3', 'settings-group', group));
+    for (const [key, label, help] of items) {
+      const row = el('label', 'switch-row');
+      const text = el('span', 'grow');
+      text.appendChild(el('span', 'switch-label', label));
+      if (help) text.appendChild(el('span', 'small muted switch-help', help));
+      const input = el('input');
+      input.type = 'checkbox';
+      input.className = 'switch';
+      input.checked = Boolean(settings[key]);
+      input.setAttribute('role', 'switch');
+      input.addEventListener('change', async () => {
+        input.disabled = true;
+        status('settings-status', 'Saving...');
+        try {
+          await saveSetting(key, input.checked);
+          status('settings-status', `${label}: ${input.checked ? 'on' : 'off'}.`, 'ok');
+        } catch (err) {
+          input.checked = !input.checked;
+          status('settings-status', friendlyError(err), 'error');
+        } finally {
+          input.disabled = false;
+        }
+      });
+      row.append(text, input);
+      list.appendChild(row);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Discussion slider colours and reaction emoji (owners and moderators)
+// ---------------------------------------------------------------------------
+async function loadScaleColors() {
+  const list = $('scale-colors');
+  list.replaceChildren();
+  let levels;
+  try { levels = await fetchScaleColors({ fresh: true }); }
+  catch (err) { status('scale-status', friendlyError(err), 'error'); return; }
+  for (const lv of levels) {
+    const row = el('div', 'color-row');
+    const picker = el('input');
+    picker.type = 'color';
+    picker.value = lv.color.toLowerCase();
+    picker.setAttribute('aria-label', `Colour for step ${lv.level}`);
+    const num = el('strong', null, String(lv.level));
+    const name = el('input');
+    name.type = 'text';
+    name.maxLength = 30;
+    name.value = lv.label;
+    name.className = 'grow';
+    name.setAttribute('aria-label', `Name for step ${lv.level}`);
+    const save = async (changes, text) => {
+      status('scale-status', 'Saving...');
+      try { await setScaleColor(lv.level, changes); status('scale-status', text, 'ok'); loadMemories(); }
+      catch (err) { status('scale-status', friendlyError(err), 'error'); }
+    };
+    picker.addEventListener('change', () => save({ color: picker.value.toUpperCase() }, `Step ${lv.level} is now ${picker.value.toUpperCase()}.`));
+    name.addEventListener('change', () => { if (name.value.trim()) save({ label: name.value.trim() }, `Step ${lv.level} renamed.`); });
+    row.append(num, picker, name);
+    list.appendChild(row);
+  }
+}
+
+async function loadReactionTypes() {
+  const list = $('reaction-types');
+  list.replaceChildren();
+  let types;
+  try { types = await fetchReactionTypes({ fresh: true }); }
+  catch (err) { status('reactions-status', friendlyError(err), 'error'); return; }
+  reactionEmoji = Object.fromEntries(types.map((t) => [t.key, t.emoji]));
+  for (const t of types) {
+    const row = el('div', 'color-row');
+    const input = el('input');
+    input.type = 'text';
+    input.value = t.emoji;
+    input.maxLength = 16;
+    input.className = 'emoji-input';
+    input.setAttribute('aria-label', `Emoji for ${t.label || t.key}`);
+    const name = el('span', 'grow small muted', t.label || t.key);
+    input.addEventListener('change', async () => {
+      const v = input.value.trim();
+      if (!v) { input.value = t.emoji; return; }
+      status('reactions-status', 'Saving...');
+      try { await setReactionEmoji(t.key, v); t.emoji = v; reactionEmoji[t.key] = v; status('reactions-status', `Reaction changed to ${v}.`, 'ok'); }
+      catch (err) { input.value = t.emoji; status('reactions-status', friendlyError(err), 'error'); }
+    });
+    row.append(input, name);
+    list.appendChild(row);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Discussions review (owners and moderators)
+// ---------------------------------------------------------------------------
+function discussionRow(d, count) {
+  const row = el('div', 'memory-row');
+  const info = el('div', 'grow');
+  info.appendChild(el('p', null, d.title));
+  const bits = [`${count || 0} ${count === 1 ? 'memory' : 'memories'}`, formatDate(d.created_at)];
+  if (d.latitude != null) bits.push(d.indoor ? 'pinned indoors' : 'pinned');
+  if (d.status === 'pending' && d.review_reason) bits.push(describeReasons(d.review_reason));
+  if (d.status === 'approved' && d.report_count) bits.push(`⚑ ${d.report_count}`);
+  info.appendChild(el('p', 'small muted', bits.join(' · ')));
+  row.appendChild(info);
+
+  const read = el('button', null, 'Read');
+  read.type = 'button';
+  read.addEventListener('click', () => openReader({ id: d.id, title: d.title, body: d.topic, format: 'typed', created_at: d.created_at }, {
+    reactions: false,
+    extra: (panel) => {
+      const links = discussionLinks(d.id);
+      const p = el('p', 'small');
+      const a = el('a', null, 'Open the altar');
+      a.href = links.view;
+      p.appendChild(a);
+      panel.appendChild(p);
+    },
+  }));
+  row.appendChild(read);
+  if (d.status === 'pending') {
+    const ok = el('button', 'primary', 'Approve');
+    ok.type = 'button';
+    ok.addEventListener('click', () => act(ok, async () => { await approveDiscussion(d.id); await loadDiscussions(); }));
+    row.appendChild(ok);
+  }
+  const no = el('button', 'danger', 'Reject');
+  no.type = 'button';
+  no.addEventListener('click', () => {
+    if (!confirm(`Delete the discussion “${d.title}” and all its memories permanently, and add a strike to whoever started it?`)) return;
+    act(no, async () => { await rejectDiscussion(d.id); await loadDiscussions(); });
+  });
+  row.appendChild(no);
+  return row;
+}
+
+async function loadDiscussions() {
+  const pendingList = $('discussions-pending');
+  const openList = $('discussions-open');
+  pendingList.replaceChildren();
+  openList.replaceChildren();
+  const [{ data, error }, counts] = await Promise.all([
+    supabase.from('discussions').select('*').order('created_at', { ascending: false }),
+    supabase.from('memories').select('discussion_id').not('discussion_id', 'is', null),
+  ]);
+  if (error) { pendingList.textContent = friendlyError(error); return; }
+  const perDiscussion = {};
+  for (const r of counts.data ?? []) perDiscussion[r.discussion_id] = (perDiscussion[r.discussion_id] || 0) + 1;
+  discussionTitles = Object.fromEntries(data.map((d) => [d.id, d.title]));
+  const pending = data.filter((d) => d.status === 'pending');
+  const open = data.filter((d) => d.status === 'approved');
+  $('discussions-pending-count').textContent = String(pending.length);
+  if (!pending.length) pendingList.appendChild(el('p', 'small muted', 'No discussions waiting.'));
+  pending.forEach((d) => pendingList.appendChild(discussionRow(d, perDiscussion[d.id])));
+  if (!open.length) openList.appendChild(el('p', 'small muted', 'No open discussions yet.'));
+  open.forEach((d) => openList.appendChild(discussionRow(d, perDiscussion[d.id])));
+}
+
+// ---------------------------------------------------------------------------
 // Unreal models (owners only)
 // ---------------------------------------------------------------------------
 const ASSET_DEFAULT = {
   monument: 'Not uploaded: using assets/monument.glb from the website files, or a placeholder sculpture.',
   memory: 'Not uploaded: using assets/memory.glb from the website files, or plain glowing orbs.',
+  altar: 'Not uploaded: using assets/altar.glb from the website files, or a stand-in pedestal with a crystal.',
 };
+const ASSET_NAME = { monument: 'Monument', memory: 'Memory object', altar: 'Mini altar' };
 
 function formatSize(bytes) {
   if (!bytes) return '';
@@ -333,7 +538,7 @@ async function loadAssets() {
   let assets = {};
   try { assets = await fetchSiteAssets(); }
   catch (err) { status('asset-status', friendlyError(err), 'error'); }
-  for (const name of ['monument', 'memory']) {
+  for (const name of ['monument', 'memory', 'altar']) {
     const a = assets[name];
     $(`asset-${name}-state`).textContent = a
       ? `Uploaded ${formatDate(a.updated_at)}${a.size_bytes ? ` · ${formatSize(a.size_bytes)}` : ''}.`
@@ -352,7 +557,7 @@ document.querySelectorAll('[data-upload]').forEach((button) => button.addEventLi
   try {
     await uploadSiteAsset(name, file);
     $(`asset-${name}-file`).value = '';
-    status('asset-status', `${name === 'monument' ? 'Monument' : 'Memory object'} uploaded. Open the viewer to check it.`, 'ok');
+    status('asset-status', `${ASSET_NAME[name]} uploaded. Open the viewer to check it.`, 'ok');
   } catch (err) {
     status('asset-status', friendlyError(err), 'error');
   } finally {
@@ -363,7 +568,7 @@ document.querySelectorAll('[data-upload]').forEach((button) => button.addEventLi
 
 document.querySelectorAll('[data-remove]').forEach((button) => button.addEventListener('click', async () => {
   const name = button.dataset.remove;
-  if (!confirm(`Remove the uploaded ${name === 'monument' ? 'monument' : 'memory object'}? The viewer goes back to the default.`)) return;
+  if (!confirm(`Remove the uploaded ${ASSET_NAME[name].toLowerCase()}? The viewer goes back to the default.`)) return;
   button.disabled = true;
   try {
     await removeSiteAsset(name);
@@ -471,6 +676,7 @@ async function loadTools(user) {
   $('team-card').hidden = !isOwner;
   $('models-card').hidden = !isOwner;
   await loadEmotionColors();
+  await Promise.all([loadReactionTypes(), loadScaleColors(), loadDiscussions(), loadSettings()]);
 
   try {
     statue = await fetchStatue();

@@ -19,7 +19,10 @@
 --   Team owner      everything a moderator can, plus mount/move the monument,
 --                   upload the Unreal models and manage the team.
 --                   Team members join with an invite code.
---   Emotion colours can be changed by owners and moderators.
+--   Emotion colours, the 8 slider colours and the 5 reaction emoji can be
+--   changed by owners and moderators.
+--   Discussions (mini altars) can be started by anyone; memories can be added
+--   to them like to the main monument, with a positive-to-negative slider.
 -- ===========================================================================
 
 
@@ -162,13 +165,124 @@ on conflict (key) do nothing;   -- keeps colours the team already changed
 alter table public.memories add column if not exists emotion text references public.emotions (key) on update cascade;
 create index if not exists memories_emotion on public.memories (emotion);
 
--- The Unreal models uploaded from the team page (files live in the 'site-assets' bucket).
+-- The Unreal models uploaded from the team page (files live in the 'site-assets' bucket):
+-- the main monument, the memory object, and the mini altar used for discussions.
 create table if not exists public.site_assets (
-  name       text primary key check (name in ('monument', 'memory')),
-  path       text not null check (path ~ '^(monument|memory)-[0-9]+\.glb$'),
+  name       text primary key check (name in ('monument', 'memory', 'altar')),
+  path       text not null check (path ~ '^(monument|memory|altar)-[0-9]+\.glb$'),
   size_bytes bigint,
   updated_at timestamptz not null default now()
 );
+alter table public.site_assets drop constraint if exists site_assets_name_check;
+alter table public.site_assets add constraint site_assets_name_check check (name in ('monument', 'memory', 'altar'));
+alter table public.site_assets drop constraint if exists site_assets_path_check;
+alter table public.site_assets add constraint site_assets_path_check check (path ~ '^(monument|memory|altar)-[0-9]+\.glb$');
+
+-- Discussions: mini altars anyone can start, with a title and a topic (shown when you tap the
+-- altar). Optionally pinned to a spot; anyone can also open one on a table near them.
+create table if not exists public.discussions (
+  id            bigint generated always as identity primary key,
+  title         text not null check (char_length(title) between 1 and 80),
+  topic         text not null check (char_length(topic) between 1 and 1500),
+  status        text not null default 'pending' check (status in ('pending', 'approved')),
+  review_reason text,
+  report_count  int not null default 0,
+  latitude      double precision,
+  longitude     double precision,
+  indoor        boolean not null default false,
+  user_id       uuid references auth.users (id) on delete set null,
+  created_at    timestamptz not null default now(),
+  check ((latitude is null) = (longitude is null))
+);
+create index if not exists discussions_status on public.discussions (status, created_at);
+
+create table if not exists private.discussion_posters (
+  discussion_id bigint primary key,
+  ip_hash       text not null
+);
+create table if not exists private.discussion_reports (
+  discussion_id bigint not null,
+  ip_hash       text not null,
+  reason        text,
+  created_at    timestamptz not null default now(),
+  primary key (discussion_id, ip_hash)
+);
+
+-- Which discussion a memory belongs to (empty = the main monument), and its slider value
+-- (1 = very positive ... 8 = very negative; only for discussion memories).
+alter table public.memories add column if not exists discussion_id bigint references public.discussions (id) on delete cascade;
+alter table public.memories add column if not exists scale smallint check (scale between 1 and 8);
+create index if not exists memories_discussion on public.memories (discussion_id, status);
+
+-- The 8 slider colours (team-editable).
+create table if not exists public.scale_colors (
+  level      smallint primary key check (level between 1 and 8),
+  label      text not null check (char_length(label) between 1 and 30),
+  color      text not null check (color ~ '^#[0-9a-fA-F]{6}$'),
+  updated_at timestamptz not null default now()
+);
+insert into public.scale_colors (level, label, color) values
+  (1, 'Very positive', '#FF5FA2'),
+  (2, 'Positive',      '#FFD34D'),
+  (3, 'Fairly positive', '#8BE06B'),
+  (4, 'Slightly positive', '#5CD6C0'),
+  (5, 'Slightly negative', '#5B8DEF'),
+  (6, 'Fairly negative', '#8E6CCF'),
+  (7, 'Negative',      '#FF9F43'),
+  (8, 'Very negative', '#E5484D')
+on conflict (level) do nothing;   -- keeps colours the team already changed
+
+-- Emoji reactions on memories: 5 kinds (team can change the emoji), one of each per person.
+create table if not exists public.reaction_types (
+  key        text primary key check (key ~ '^[a-z_]{2,20}$'),
+  emoji      text not null check (char_length(emoji) between 1 and 16),
+  label      text not null default '' check (char_length(label) <= 30),
+  sort       int not null default 0,
+  updated_at timestamptz not null default now()
+);
+insert into public.reaction_types (key, emoji, label, sort) values
+  ('love',     '❤️', 'Love',       1),
+  ('hug',      '🫂', 'Hug',        2),
+  ('sad',      '😢', 'Sad',        3),
+  ('mindblown','🤯', 'Mind blown', 4),
+  ('phew',     '😓', 'Phew',       5)
+on conflict (key) do nothing;
+
+create table if not exists private.memory_reactions (
+  memory_id  bigint not null references public.memories (id) on delete cascade,
+  reaction   text not null references public.reaction_types (key) on delete cascade on update cascade,
+  voter      text not null,
+  created_at timestamptz not null default now(),
+  primary key (memory_id, reaction, voter)
+);
+-- Running totals per memory, e.g. {"love": 3, "hug": 1}
+alter table public.memories add column if not exists reactions jsonb not null default '{}'::jsonb;
+
+-- Site settings: on/off switches any team member can flip on the team page.
+-- The database enforces them (the website also hides what's switched off).
+create table if not exists public.site_settings (
+  id                        int primary key default 1 check (id = 1),
+  main_monument_visible     boolean not null default true,   -- show the main monument at its spot
+  allow_main_memories       boolean not null default true,   -- visitors can add memories to the main monument
+  allow_discussions         boolean not null default true,   -- visitors can start discussions (mini altars)
+  allow_discussion_memories boolean not null default true,   -- visitors can add memories to discussions
+  allow_pinning             boolean not null default true,   -- new discussions can be pinned to a spot
+  allow_nearby_altars       boolean not null default true,   -- anyone can open a discussion's altar on a table near them
+  allow_photos              boolean not null default true,   -- memories can have a photo
+  allow_documents           boolean not null default true,   -- text can come from a document
+  allow_reactions           boolean not null default true,   -- emoji reactions on memories
+  allow_signups             boolean not null default true,   -- show "Create account" on the website
+  approve_photos            boolean not null default true,   -- memories with a photo wait for approval
+  approve_discussions       boolean not null default false,  -- new discussions wait for approval
+  approve_all_memories      boolean not null default false,  -- every new memory waits for approval
+  updated_at                timestamptz not null default now()
+);
+insert into public.site_settings (id) values (1) on conflict (id) do nothing;
+
+create or replace function private.settings()
+returns public.site_settings language sql stable security definer set search_path = '' as $$
+  select * from public.site_settings where id = 1;
+$$;
 
 
 -- ---------------------------------------------------------------------------
@@ -254,6 +368,10 @@ alter table public.poster_addresses enable row level security;
 alter table public.banned_words     enable row level security;
 alter table public.emotions         enable row level security;
 alter table public.site_assets      enable row level security;
+alter table public.discussions      enable row level security;
+alter table public.scale_colors     enable row level security;
+alter table public.reaction_types   enable row level security;
+alter table public.site_settings    enable row level security;
 
 grant select on public.statue to anon, authenticated;
 grant update on public.statue to authenticated;
@@ -261,7 +379,7 @@ grant update on public.statue to authenticated;
 -- Visitors who aren't signed in only see the public columns (not which account posted it)
 revoke select on public.memories from anon;
 grant select (id, slot_index, status, format, title, body, author_name, image_path,
-              source_file_name, created_at, emotion) on public.memories to anon;
+              source_file_name, created_at, emotion, discussion_id, scale, reactions) on public.memories to anon;
 grant select, update, delete on public.memories to authenticated;
 
 grant select, update on public.poster_addresses to authenticated;
@@ -270,6 +388,15 @@ grant select on public.emotions to anon, authenticated;
 grant update (color) on public.emotions to authenticated;
 grant select on public.site_assets to anon, authenticated;
 grant insert, update, delete on public.site_assets to authenticated;
+revoke select on public.discussions from anon;
+grant select (id, title, topic, status, latitude, longitude, indoor, created_at) on public.discussions to anon;
+grant select, update, delete on public.discussions to authenticated;
+grant select on public.scale_colors to anon, authenticated;
+grant update (color, label, updated_at) on public.scale_colors to authenticated;
+grant select on public.reaction_types to anon, authenticated;
+grant select on public.site_settings to anon, authenticated;
+grant update on public.site_settings to authenticated;
+grant update (emoji, label, updated_at) on public.reaction_types to authenticated;
 
 drop policy if exists "statue: everyone reads"    on public.statue;
 drop policy if exists "statue: owner updates"     on public.statue;
@@ -324,13 +451,41 @@ create policy "site assets: owners add"     on public.site_assets for insert to 
 create policy "site assets: owners change"  on public.site_assets for update to authenticated using (public.is_owner()) with check (public.is_owner());
 create policy "site assets: owners remove"  on public.site_assets for delete to authenticated using (public.is_owner());
 
+drop policy if exists "discussions: everyone reads approved" on public.discussions;
+drop policy if exists "discussions: creators read own"       on public.discussions;
+drop policy if exists "discussions: team reads all"          on public.discussions;
+drop policy if exists "discussions: team updates"            on public.discussions;
+drop policy if exists "discussions: team deletes"            on public.discussions;
+create policy "discussions: everyone reads approved" on public.discussions for select using (status = 'approved');
+create policy "discussions: creators read own" on public.discussions for select to authenticated using (user_id = (select auth.uid()));
+create policy "discussions: team reads all"   on public.discussions for select to authenticated using (public.is_staff());
+create policy "discussions: team updates"     on public.discussions for update to authenticated using (public.is_staff()) with check (public.is_staff());
+create policy "discussions: team deletes"     on public.discussions for delete to authenticated using (public.is_staff());
+
+drop policy if exists "scale colours: everyone reads"  on public.scale_colors;
+drop policy if exists "scale colours: team changes"    on public.scale_colors;
+create policy "scale colours: everyone reads" on public.scale_colors for select using (true);
+create policy "scale colours: team changes"   on public.scale_colors for update to authenticated using (public.is_staff()) with check (public.is_staff());
+
+drop policy if exists "settings: everyone reads"   on public.site_settings;
+drop policy if exists "settings: team changes"     on public.site_settings;
+create policy "settings: everyone reads" on public.site_settings for select using (true);
+create policy "settings: team changes"   on public.site_settings for update to authenticated
+  using (public.is_staff()) with check (public.is_staff() and id = 1);
+
+drop policy if exists "reaction types: everyone reads" on public.reaction_types;
+drop policy if exists "reaction types: team changes"   on public.reaction_types;
+create policy "reaction types: everyone reads" on public.reaction_types for select using (true);
+create policy "reaction types: team changes"   on public.reaction_types for update to authenticated using (public.is_staff()) with check (public.is_staff());
+
 
 -- ---------------------------------------------------------------------------
 -- Visitors: add a memory. Returns 'approved' or 'pending'.
 -- If the visitor is signed in, the memory is linked to their account.
 -- Errors start with BLOCKED: / RATE: / TOO_LONG: (the site shows the text after it).
 -- ---------------------------------------------------------------------------
-drop function if exists public.add_memory(text, text, text, text, text, text);  -- older version without emotion
+drop function if exists public.add_memory(text, text, text, text, text, text);        -- older versions
+drop function if exists public.add_memory(text, text, text, text, text, text, text);
 create or replace function public.add_memory(
   p_format text,
   p_title text,
@@ -338,7 +493,9 @@ create or replace function public.add_memory(
   p_author_name text default null,
   p_image_path text default null,
   p_source_file_name text default null,
-  p_emotion text default null
+  p_emotion text default null,
+  p_discussion_id bigint default null,
+  p_scale smallint default null
 ) returns text
 language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -348,6 +505,7 @@ declare
   v_reasons text[] := '{}';
   v_status  text;
   v_id      bigint;
+  v_set     public.site_settings;
 begin
   p_title       := coalesce(trim(p_title), '');
   p_body        := coalesce(trim(p_body), '');
@@ -363,6 +521,28 @@ begin
   if p_emotion is not null and not exists (select 1 from public.emotions where key = p_emotion) then
     raise exception 'Pick one of the listed emotions.';
   end if;
+  v_set := private.settings();
+  if p_discussion_id is null and not v_set.allow_main_memories then
+    raise exception 'CLOSED: Adding memories to the monument is paused right now.';
+  end if;
+  if p_discussion_id is not null and not v_set.allow_discussion_memories then
+    raise exception 'CLOSED: Adding memories to discussions is paused right now.';
+  end if;
+  if p_image_path is not null and not v_set.allow_photos then
+    raise exception 'CLOSED: Photos are switched off right now. Remove the photo and try again.';
+  end if;
+  if p_format = 'document' and not v_set.allow_documents then
+    raise exception 'CLOSED: Bringing text from a document is switched off right now. Type or paste it instead.';
+  end if;
+  if p_discussion_id is not null then
+    if not exists (select 1 from public.discussions where id = p_discussion_id and status = 'approved') then
+      raise exception 'That discussion isn’t open right now.';
+    end if;
+    p_emotion := null;                                   -- discussions use the slider instead
+    if p_scale is not null and p_scale not between 1 and 8 then raise exception 'Pick a point on the slider.'; end if;
+  else
+    p_scale := null;                                     -- the main monument uses emotions
+  end if;
 
   select strikes into v_strikes from public.poster_addresses where ip_hash = v_hash;
   v_strikes := coalesce(v_strikes, 0);
@@ -372,21 +552,22 @@ begin
   select count(*) into v_recent from private.post_log where ip_hash = v_hash and created_at > now() - interval '1 hour';
   if v_recent >= 10 then raise exception 'RATE: You’ve added a lot of memories this hour. Please try again later.'; end if;
 
-  if p_image_path is not null then v_reasons := array_append(v_reasons, 'photo'); end if;
+  if p_image_path is not null and v_set.approve_photos then v_reasons := array_append(v_reasons, 'photo'); end if;
   if private.text_is_flagged(p_title || ' ' || p_body || ' ' || coalesce(p_author_name, '')) then
     v_reasons := array_append(v_reasons, 'words');
   end if;
   if v_strikes >= 2 then v_reasons := array_append(v_reasons, 'address'); end if;
+  if v_set.approve_all_memories then v_reasons := array_append(v_reasons, 'review'); end if;
 
   v_status := case when cardinality(v_reasons) = 0 then 'approved' else 'pending' end;
 
   insert into public.memories (status, format, title, body, author_name, image_path, source_file_name,
-                               review_reason, slot_index, approved_at, user_id, emotion)
+                               review_reason, slot_index, approved_at, user_id, emotion, discussion_id, scale)
   values (v_status, p_format, p_title, p_body, p_author_name, p_image_path, left(p_source_file_name, 200),
           nullif(array_to_string(v_reasons, ','), ''),
           case when v_status = 'approved' then nextval('public.memory_slot_seq') end,
           case when v_status = 'approved' then now() end,
-          auth.uid(), p_emotion)
+          auth.uid(), p_emotion, p_discussion_id, p_scale)
   returning id into v_id;
 
   insert into private.memory_posters (memory_id, ip_hash) values (v_id, v_hash);
@@ -438,13 +619,15 @@ $$;
 -- Edit the words of your memory. The same checks run again: a clean edit of a
 -- memory that's on the monument stays on; anything flagged waits for review.
 -- Returns the memory's status afterwards: 'approved' or 'pending'.
-drop function if exists public.edit_my_memory(bigint, text, text, text);  -- older version without emotion
+drop function if exists public.edit_my_memory(bigint, text, text, text);              -- older versions
+drop function if exists public.edit_my_memory(bigint, text, text, text, text);
 create or replace function public.edit_my_memory(
   p_memory_id bigint,
   p_title text,
   p_body text,
   p_author_name text default null,
-  p_emotion text default null
+  p_emotion text default null,
+  p_scale smallint default null
 ) returns text
 language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -467,6 +650,12 @@ begin
   if p_emotion is not null and not exists (select 1 from public.emotions where key = p_emotion) then
     raise exception 'Pick one of the listed emotions.';
   end if;
+  if v_mem.discussion_id is not null then
+    p_emotion := null;
+    if p_scale is not null and p_scale not between 1 and 8 then raise exception 'Pick a point on the slider.'; end if;
+  else
+    p_scale := null;
+  end if;
 
   v_status := v_mem.status;
   v_reason := v_mem.review_reason;
@@ -478,7 +667,7 @@ begin
   end if;
 
   update public.memories
-     set title = p_title, body = p_body, author_name = p_author_name, emotion = p_emotion,
+     set title = p_title, body = p_body, author_name = p_author_name, emotion = p_emotion, scale = p_scale,
          status = v_status, review_reason = v_reason, edited_at = now()
    where id = p_memory_id;
 
@@ -653,6 +842,195 @@ $$;
 
 
 -- ---------------------------------------------------------------------------
+-- Discussions (mini altars)
+-- ---------------------------------------------------------------------------
+
+-- Start a discussion. Anyone can; the same checks as memories run (word filter, strikes, rate
+-- limit). Optionally pinned to a spot. Returns {"id": .., "status": "approved" | "pending"}.
+create or replace function public.create_discussion(
+  p_title text,
+  p_topic text,
+  p_latitude double precision default null,
+  p_longitude double precision default null,
+  p_indoor boolean default false
+) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_hash    text := private.caller_hash();
+  v_strikes int;
+  v_reasons text[] := '{}';
+  v_status  text;
+  v_id      bigint;
+  v_set     public.site_settings := private.settings();
+begin
+  if not v_set.allow_discussions then raise exception 'CLOSED: Starting discussions is paused right now.'; end if;
+  if p_latitude is not null and not v_set.allow_pinning then raise exception 'CLOSED: Pinning discussions to a spot is switched off right now.'; end if;
+  p_title := trim(coalesce(p_title, ''));
+  p_topic := trim(coalesce(p_topic, ''));
+  if p_title = '' then raise exception 'Give your discussion a title.'; end if;
+  if p_topic = '' then raise exception 'Explain the topic in a sentence or two.'; end if;
+  if char_length(p_title) > 80 then raise exception 'TOO_LONG: Please shorten the title to 80 characters.'; end if;
+  if char_length(p_topic) > 1500 then raise exception 'TOO_LONG: Please shorten the topic to 1,500 characters.'; end if;
+  if (p_latitude is null) <> (p_longitude is null)
+     or (p_latitude is not null and (p_latitude not between -90 and 90 or p_longitude not between -180 and 180)) then
+    raise exception 'That location doesn’t look right.';
+  end if;
+
+  select strikes into v_strikes from public.poster_addresses where ip_hash = v_hash;
+  v_strikes := coalesce(v_strikes, 0);
+  if v_strikes >= 4 then raise exception 'BLOCKED: Discussions from this connection can’t be started right now.'; end if;
+  if (select count(*) from private.post_log where ip_hash = v_hash and created_at > now() - interval '1 hour') >= 10 then
+    raise exception 'RATE: You’ve posted a lot this hour. Please try again later.';
+  end if;
+
+  if private.text_is_flagged(p_title || ' ' || p_topic) then v_reasons := array_append(v_reasons, 'words'); end if;
+  if v_strikes >= 2 then v_reasons := array_append(v_reasons, 'address'); end if;
+  if v_set.approve_discussions then v_reasons := array_append(v_reasons, 'review'); end if;
+  v_status := case when cardinality(v_reasons) = 0 then 'approved' else 'pending' end;
+
+  insert into public.discussions (title, topic, status, review_reason, latitude, longitude, indoor, user_id)
+  values (p_title, p_topic, v_status, nullif(array_to_string(v_reasons, ','), ''), p_latitude, p_longitude, coalesce(p_indoor, false), auth.uid())
+  returning id into v_id;
+  insert into private.discussion_posters (discussion_id, ip_hash) values (v_id, v_hash);
+  insert into private.post_log (ip_hash) values (v_hash);
+  return jsonb_build_object('id', v_id, 'status', v_status);
+end;
+$$;
+
+-- Report a discussion. 3 reports hide it for review. Returns 'approved', 'pending' or 'ignored'.
+create or replace function public.report_discussion(p_discussion_id bigint, p_reason text default null)
+returns text
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_hash  text := private.caller_hash();
+  v_count int;
+begin
+  if not exists (select 1 from public.discussions where id = p_discussion_id and status = 'approved') then return 'ignored'; end if;
+  insert into private.discussion_reports (discussion_id, ip_hash, reason) values (p_discussion_id, v_hash, left(p_reason, 300))
+  on conflict do nothing;
+  if not found then return 'ignored'; end if;
+  select count(*) into v_count from private.discussion_reports where discussion_id = p_discussion_id;
+  if v_count >= 3 then
+    update public.discussions set report_count = v_count, status = 'pending', review_reason = 'reports' where id = p_discussion_id;
+    return 'pending';
+  end if;
+  update public.discussions set report_count = v_count where id = p_discussion_id;
+  return 'approved';
+end;
+$$;
+
+-- Team: approve a discussion.
+create or replace function public.approve_discussion(p_discussion_id bigint)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if not public.is_staff() then raise exception 'Only the team can do that.'; end if;
+  delete from private.discussion_reports where discussion_id = p_discussion_id;
+  update public.discussions set status = 'approved', review_reason = null, report_count = 0 where id = p_discussion_id;
+end;
+$$;
+
+-- Team: reject = delete the discussion and its memories + 1 strike for whoever started it.
+-- (The website deletes the memories' photos first.)
+create or replace function public.reject_discussion(p_discussion_id bigint)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_hash text;
+begin
+  if not public.is_staff() then raise exception 'Only the team can do that.'; end if;
+  select ip_hash into v_hash from private.discussion_posters where discussion_id = p_discussion_id;
+  if v_hash is not null then
+    insert into public.poster_addresses (ip_hash, strikes, last_strike_at) values (v_hash, 1, now())
+    on conflict (ip_hash) do update set strikes = public.poster_addresses.strikes + 1, last_strike_at = now();
+  end if;
+  delete from private.memory_reports where memory_id in (select id from public.memories where discussion_id = p_discussion_id);
+  delete from private.memory_posters where memory_id in (select id from public.memories where discussion_id = p_discussion_id);
+  delete from private.discussion_reports where discussion_id = p_discussion_id;
+  delete from private.discussion_posters where discussion_id = p_discussion_id;
+  delete from public.discussions where id = p_discussion_id;
+end;
+$$;
+
+-- Creators (signed in): delete your own discussion and the memories in it.
+create or replace function public.delete_my_discussion(p_discussion_id bigint)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Sign in first.'; end if;
+  if not exists (select 1 from public.discussions where id = p_discussion_id and user_id = auth.uid()) then
+    raise exception 'That discussion isn’t yours, or it no longer exists.';
+  end if;
+  delete from private.memory_reports where memory_id in (select id from public.memories where discussion_id = p_discussion_id);
+  delete from private.memory_posters where memory_id in (select id from public.memories where discussion_id = p_discussion_id);
+  delete from private.discussion_reports where discussion_id = p_discussion_id;
+  delete from private.discussion_posters where discussion_id = p_discussion_id;
+  delete from public.discussions where id = p_discussion_id;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Emoji reactions
+-- ---------------------------------------------------------------------------
+
+-- Add or take back a reaction. One of each kind per person: signed-in people count once per
+-- account; others once per device (p_device is a random id the website keeps on the device).
+-- Returns {"counts": {...}, "mine": true | false}.
+create or replace function public.react_memory(p_memory_id bigint, p_reaction text, p_device text default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_voter  text;
+  v_key    text := 'react:' || private.caller_hash();
+  v_mine   boolean;
+  v_counts jsonb;
+begin
+  if not (private.settings()).allow_reactions then raise exception 'CLOSED: Reactions are switched off right now.'; end if;
+  if auth.uid() is not null then
+    v_voter := 'u:' || auth.uid()::text;
+  elsif p_device ~ '^[0-9a-zA-Z-]{16,64}$' then
+    v_voter := 'd:' || p_device;
+  else
+    raise exception 'Couldn’t react. Try reloading the page.';
+  end if;
+  if not exists (select 1 from public.memories where id = p_memory_id and status = 'approved') then
+    raise exception 'That memory isn’t available.';
+  end if;
+  if not exists (select 1 from public.reaction_types where key = p_reaction) then
+    raise exception 'Unknown reaction.';
+  end if;
+  if (select count(*) from private.post_log where ip_hash = v_key and created_at > now() - interval '1 hour') >= 200 then
+    raise exception 'RATE: That’s a lot of reactions. Please wait a bit.';
+  end if;
+  insert into private.post_log (ip_hash) values (v_key);
+
+  delete from private.memory_reactions where memory_id = p_memory_id and reaction = p_reaction and voter = v_voter;
+  if found then
+    v_mine := false;
+  else
+    insert into private.memory_reactions (memory_id, reaction, voter) values (p_memory_id, p_reaction, v_voter);
+    v_mine := true;
+  end if;
+
+  select coalesce(jsonb_object_agg(reaction, n), '{}'::jsonb) into v_counts
+    from (select reaction, count(*) as n from private.memory_reactions where memory_id = p_memory_id group by reaction) c;
+  update public.memories set reactions = v_counts where id = p_memory_id;
+  return jsonb_build_object('counts', v_counts, 'mine', v_mine);
+end;
+$$;
+
+-- Which reactions you've given, for a list of memories (so your buttons show as pressed).
+create or replace function public.my_reactions(p_memory_ids bigint[], p_device text default null)
+returns table (memory_id bigint, reaction text)
+language sql stable security definer set search_path = '' as $$
+  select r.memory_id, r.reaction from private.memory_reactions r
+   where r.memory_id = any (p_memory_ids)
+     and r.voter = case when auth.uid() is not null then 'u:' || auth.uid()::text
+                        when p_device ~ '^[0-9a-zA-Z-]{16,64}$' then 'd:' || p_device end;
+$$;
+
+
+-- ---------------------------------------------------------------------------
 -- Who can call which function
 -- (Supabase grants new functions to everyone; tighten that here.)
 -- ---------------------------------------------------------------------------
@@ -661,9 +1039,16 @@ declare
   f text;
 begin
   foreach f in array array[
-    'public.add_memory(text, text, text, text, text, text, text)',
+    'public.add_memory(text, text, text, text, text, text, text, bigint, smallint)',
     'public.report_memory(bigint, text)',
-    'public.edit_my_memory(bigint, text, text, text, text)',
+    'public.edit_my_memory(bigint, text, text, text, text, smallint)',
+    'public.create_discussion(text, text, double precision, double precision, boolean)',
+    'public.report_discussion(bigint, text)',
+    'public.approve_discussion(bigint)',
+    'public.reject_discussion(bigint)',
+    'public.delete_my_discussion(bigint)',
+    'public.react_memory(bigint, text, text)',
+    'public.my_reactions(bigint[], text)',
     'public.delete_my_memory(bigint)',
     'public.delete_my_account()',
     'public.approve_memory(bigint)',
@@ -681,11 +1066,18 @@ end;
 $$;
 
 -- Visitors (signed in or not)
-grant execute on function public.add_memory(text, text, text, text, text, text, text) to anon, authenticated;
+grant execute on function public.add_memory(text, text, text, text, text, text, text, bigint, smallint) to anon, authenticated;
 grant execute on function public.report_memory(bigint, text)                   to anon, authenticated;
+grant execute on function public.create_discussion(text, text, double precision, double precision, boolean) to anon, authenticated;
+grant execute on function public.report_discussion(bigint, text)               to anon, authenticated;
+grant execute on function public.react_memory(bigint, text, text)              to anon, authenticated;
+grant execute on function public.my_reactions(bigint[], text)                  to anon, authenticated;
+grant execute on function public.approve_discussion(bigint)                    to authenticated;
+grant execute on function public.reject_discussion(bigint)                     to authenticated;
+grant execute on function public.delete_my_discussion(bigint)                  to authenticated;
 -- Signed-in accounts (each function checks who you are)
 grant execute on function public.my_role()                                     to authenticated;
-grant execute on function public.edit_my_memory(bigint, text, text, text, text) to authenticated;
+grant execute on function public.edit_my_memory(bigint, text, text, text, text, smallint) to authenticated;
 grant execute on function public.delete_my_memory(bigint)                      to authenticated;
 grant execute on function public.delete_my_account()                           to authenticated;
 grant execute on function public.join_team(text)                               to authenticated;
@@ -752,12 +1144,12 @@ drop policy if exists "site-assets: owners list"   on storage.objects;
 drop policy if exists "site-assets: owners update" on storage.objects;
 drop policy if exists "site-assets: owners delete" on storage.objects;
 create policy "site-assets: owners upload" on storage.objects for insert to authenticated
-  with check (bucket_id = 'site-assets' and name ~ '^(monument|memory)-[0-9]+\.glb$' and public.is_owner());
+  with check (bucket_id = 'site-assets' and name ~ '^(monument|memory|altar)-[0-9]+\.glb$' and public.is_owner());
 create policy "site-assets: owners list" on storage.objects for select to authenticated
   using (bucket_id = 'site-assets' and public.is_owner());
 create policy "site-assets: owners update" on storage.objects for update to authenticated
   using (bucket_id = 'site-assets' and public.is_owner())
-  with check (bucket_id = 'site-assets' and name ~ '^(monument|memory)-[0-9]+\.glb$' and public.is_owner());
+  with check (bucket_id = 'site-assets' and name ~ '^(monument|memory|altar)-[0-9]+\.glb$' and public.is_owner());
 create policy "site-assets: owners delete" on storage.objects for delete to authenticated
   using (bucket_id = 'site-assets' and public.is_owner());
 

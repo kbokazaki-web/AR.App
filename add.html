@@ -11,11 +11,17 @@
 <body>
   <main class="page" id="form-page">
     <p class="brand"><a href="index.html">Memory Space</a></p>
-    <h1>Leave a memory</h1>
-    <p class="muted">It will grow on the monument for everyone who visits.</p>
+    <h1 id="add-heading">Leave a memory</h1>
+    <p class="muted" id="add-intro">It will grow on the monument for everyone who visits.</p>
+    <div class="card discussion-card" id="discussion-card" hidden>
+      <p class="small muted" style="margin:0">Discussion</p>
+      <h2 id="discussion-title" style="margin:.2rem 0 .4rem"></h2>
+      <p id="discussion-topic" class="discussion-topic"></p>
+    </div>
+    <div id="closed" class="status error" hidden></div>
     <p class="account-line" id="account-line" hidden></p>
 
-    <div class="tabs" role="tablist" style="grid-template-columns: repeat(2, 1fr)">
+    <div class="tabs" id="format-tabs" role="tablist" style="grid-template-columns: repeat(2, 1fr)">
       <button class="tab" role="tab" aria-selected="true" data-tab="typed"><span class="icon">✍️</span>Write it</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="document"><span class="icon">📄</span>From a document</button>
     </div>
@@ -43,10 +49,24 @@
       <div class="counter" id="doc-counter">0 / 2,000</div>
     </section>
 
-    <label id="emotion-label">How does this memory feel? (optional)</label>
-    <div class="emotions" id="emotion-picker" role="radiogroup" aria-labelledby="emotion-label"></div>
-    <p class="small muted">Its colour on the monument shows the feeling you pick. Tap again to unselect.</p>
+    <div id="emotion-section">
+      <label id="emotion-label">How does this memory feel? (optional)</label>
+      <div class="emotions" id="emotion-picker" role="radiogroup" aria-labelledby="emotion-label"></div>
+      <p class="small muted">Its colour on the monument shows the feeling you pick. Tap again to unselect.</p>
+    </div>
 
+    <!-- Discussions: positive-to-negative slider instead of emotions -->
+    <div id="scale-section" hidden>
+      <label for="scale-slider">How do you feel about it? (optional)</label>
+      <div class="scale-wrap">
+        <input type="range" id="scale-slider" min="1" max="8" step="1" value="4" aria-describedby="scale-value">
+        <div class="scale-ends small muted"><span>Very positive</span><span>Very negative</span></div>
+        <p class="small" id="scale-value">Not set: drag or tap the bar to choose.</p>
+        <button type="button" class="link-button" id="scale-clear" hidden>Clear</button>
+      </div>
+    </div>
+
+    <div id="photo-section">
     <label>Add a photo (optional)</label>
     <div class="photo-picker">
       <img id="photo-preview" class="photo-preview" alt="" hidden>
@@ -55,7 +75,8 @@
         <button id="photo-remove" type="button" hidden style="margin-top:8px">Remove photo</button>
       </div>
     </div>
-    <p class="small muted">Memories with a photo appear after the owner approves them. Only share photos you took, and don't include people who haven't agreed.</p>
+    <p class="small muted"><span id="photo-approval-note">Memories with a photo appear after the team approves them. </span>Only share photos you took, and don't include people who haven't agreed.</p>
+    </div>
 
     <label for="author">Username (optional, made-up is fine)</label>
     <input type="text" id="author" maxlength="40" placeholder="Leave blank to post as Anonymous" autocomplete="off">
@@ -65,7 +86,7 @@
 
     <div id="status" class="status" hidden></div>
     <button id="submit" class="primary block" type="button" style="margin-top:16px">Add to the monument</button>
-    <p class="small muted" style="text-align:center"><a href="view.html">See the monument</a></p>
+    <p class="small muted" style="text-align:center"><a href="view.html" id="see-link">See the monument</a> · <a href="discuss.html">Discussions</a></p>
   </main>
 
   <main class="page" id="done-page" hidden>

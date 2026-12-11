@@ -32,7 +32,7 @@
 
   <div class="hud hud-bottom">
     <button class="pill" id="list-button" type="button">Memories <span id="memory-count"></span></button>
-    <a class="button primary" href="add.html">Add a memory</a>
+    <a class="button primary" href="add.html" id="hud-add">Add a memory</a>
     <button class="pill icon-button" id="fullscreen-button" type="button" aria-label="Full screen" title="Full screen">⛶</button>
   </div>
   <div class="hud xr-buttons" id="xr-buttons" hidden>
@@ -47,14 +47,23 @@
     <div class="page">
       <p class="brand"><a href="index.html">Memory Space</a></p>
       <p class="account-status" id="account-status-start" hidden></p>
-      <h1>See the monument</h1>
-      <p class="muted">Go to the monument's location outdoors, then tap Start. Hold your phone upright and look around. Tap any glowing orb to read a memory.</p>
+      <h1 id="start-heading">See the monument</h1>
+      <div class="card discussion-card" id="start-discussion" hidden>
+        <p class="small muted" style="margin:0">Discussion</p>
+        <h2 id="start-d-title" style="margin:.2rem 0 .4rem"></h2>
+        <p class="discussion-topic" id="start-d-topic"></p>
+      </div>
+      <p class="muted" id="start-intro">Go to the monument's location outdoors, then tap Start. Hold your phone upright and look around. Tap any glowing orb to read a memory.</p>
       <p class="small muted">The page will ask for your camera, location and motion sensors. Nothing is recorded or shared.</p>
       <div id="start-status" class="status error" hidden></div>
       <button class="primary block" id="start-button" type="button">Start</button>
       <p class="small muted" id="start-note" hidden>On this phone the monument sits on the real ground and stays in place while you walk around it. Point your camera at the ground when asked.</p>
       <p></p>
+      <button class="primary block" id="nearby-button" type="button" hidden>Place it near me</button>
+      <p class="small muted" id="nearby-note" hidden>Set the altar on a table or the floor in front of you, indoors or out.</p>
+      <p></p>
       <button class="block" id="demo-button" type="button">Preview without being there</button>
+      <p class="small muted" id="start-links" style="text-align:center" hidden><a href="discuss.html">All discussions</a></p>
     </div>
   </div>
 

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Discussions · Memory Space</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="page">
+    <p class="brand"><a href="index.html">Memory Space</a></p>
+    <h1>Discussions</h1>
+    <p class="muted">Each discussion is a mini altar with a topic. Open one on a table or the floor near you, tap the altar to read its topic, and add your memory with how you feel about it, from very positive to very negative.</p>
+
+    <div id="closed-note" class="status" hidden></div>
+
+    <!-- Start a discussion -->
+    <div class="card" id="start-card" hidden>
+      <button class="primary block" id="start-open" type="button">Start a discussion</button>
+      <section id="start-form" hidden>
+        <h2 style="margin-top:4px">Start a discussion</h2>
+        <label for="d-title">Title</label>
+        <input type="text" id="d-title" maxlength="80" placeholder="e.g. Our new community garden">
+        <label for="d-topic">Topic: what is it about? (shown when people tap the altar)</label>
+        <textarea id="d-topic" maxlength="1500" placeholder="Explain the topic in a few sentences..."></textarea>
+        <div class="counter" id="d-counter">0 / 1,500</div>
+
+        <div id="pin-wrap">
+          <label class="check"><input type="checkbox" id="d-pin"> Also pin it to where I'm standing now</label>
+          <p class="small muted">Optional. People can always open it on a table near them; pinning also places it at this spot, like the main monument.</p>
+          <label class="check" id="d-indoor-wrap" hidden><input type="checkbox" id="d-indoor"> This spot is indoors</label>
+          <p class="small" id="d-pin-status" hidden></p>
+        </div>
+
+        <label class="check" style="margin-top:14px"><input type="checkbox" id="d-consent"> I understand this discussion will be public.</label>
+        <p class="small muted" id="d-approval-note">Discussions are checked for harmful words, links and personal details; some wait for the team's approval.</p>
+        <div id="d-status" class="status" hidden></div>
+        <div class="row" style="margin-top:12px">
+          <button class="primary" id="d-submit" type="button">Start it</button>
+          <button id="d-cancel" type="button">Cancel</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- After starting one / sharing -->
+    <div class="card" id="share-card" hidden>
+      <h2 id="share-title" style="margin-top:0"></h2>
+      <p class="small muted" id="share-text"></p>
+      <div class="share-grid">
+        <figure>
+          <img id="qr-view" alt="QR code to open the altar">
+          <figcaption class="small">Open the altar</figcaption>
+        </figure>
+        <figure>
+          <img id="qr-add" alt="QR code to add a memory">
+          <figcaption class="small">Add a memory</figcaption>
+        </figure>
+      </div>
+      <div class="row">
+        <a class="button primary" id="share-open" href="#">Open the altar</a>
+        <button id="share-copy" type="button">Copy link</button>
+      </div>
+      <p class="small" style="text-align:center"><button class="link-button" id="share-close" type="button">Close</button></p>
+    </div>
+
+    <h2>Open discussions</h2>
+    <div id="list-status" class="status" hidden></div>
+    <div id="discussion-list"></div>
+  </main>
+
+  <script type="module" src="js/account-status.js"></script>
+  <script type="module" src="js/discuss.js"></script>
+</body>
+</html>

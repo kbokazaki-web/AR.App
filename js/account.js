@@ -2,12 +2,47 @@
 import {
   isConfigured, friendlyError, currentUser, myRole, changePassword, signOut,
   fetchMyMemories, editMyMemory, deleteMyMemory, deleteMyAccount, photoUrl, fetchEmotions,
+  fetchScaleColors, fetchMyDiscussions, deleteMyDiscussion,
 } from './backend.js';
-import { openReader, formatDate, el, emotionTag } from './reader.js';
+import { openReader, formatDate, el, feelingTag } from './reader.js';
 import { CONFIG } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 let emotions = [];
+let scales = [];
+
+// Discussions you started while signed in
+async function loadMyDiscussions() {
+  const list = $('my-discussions');
+  list.replaceChildren();
+  status('disc-status', '');
+  try {
+    const mine = await fetchMyDiscussions();
+    if (!mine.length) { list.appendChild(el('p', 'small muted', 'None yet. Start one on the Discussions page.')); return; }
+    for (const d of mine) {
+      const row = el('div', 'memory-row');
+      const info = el('div', 'grow');
+      info.appendChild(el('p', null, d.title));
+      const meta = el('p', 'small muted');
+      meta.append(d.status === 'approved' ? el('span', 'status-pill live', 'Open') : el('span', 'status-pill wait', 'Waiting for review'), ` ${formatDate(d.created_at)}`);
+      info.appendChild(meta);
+      row.appendChild(info);
+      const open = el('a', 'button', 'Open');
+      open.href = `view.html?d=${d.id}`;
+      const del = el('button', 'danger', 'Delete'); del.type = 'button';
+      del.addEventListener('click', async () => {
+        if (!confirm(`Delete “${d.title}” and every memory in it, for good?`)) return;
+        del.disabled = true;
+        try { await deleteMyDiscussion(d.id); loadMyDiscussions(); }
+        catch (err) { status('disc-status', friendlyError(err), 'error'); del.disabled = false; }
+      });
+      row.append(open, del);
+      list.appendChild(row);
+    }
+  } catch (err) {
+    status('disc-status', friendlyError(err), 'error');
+  }
+}
 
 function status(id, text, kind = '') {
   const s = $(id);
@@ -33,11 +68,14 @@ function editForm(memory, row) {
   const title = el('input'); title.type = 'text'; title.maxLength = CONFIG.limits.maxTitleChars; title.value = memory.title || '';
   const bodyLabel = el('label', null, 'Your memory');
   const body = el('textarea'); body.maxLength = CONFIG.limits.maxBodyChars; body.value = memory.body || '';
-  const feelLabel = el('label', null, 'Emotion (optional)');
+  // Main-monument memories have an emotion; discussion memories have a 1-8 slider value.
+  const inDiscussion = Boolean(memory.discussion_id);
+  const feelLabel = el('label', null, inDiscussion ? 'How you feel about it (optional)' : 'Emotion (optional)');
   const feel = el('select');
-  feel.appendChild(new Option('No emotion', ''));
-  emotions.forEach((e) => feel.appendChild(new Option(e.label, e.key)));
-  feel.value = memory.emotion || '';
+  feel.appendChild(new Option(inDiscussion ? 'Not set' : 'No emotion', ''));
+  if (inDiscussion) scales.forEach((sc) => feel.appendChild(new Option(`${sc.level}: ${sc.label}`, String(sc.level))));
+  else emotions.forEach((e) => feel.appendChild(new Option(e.label, e.key)));
+  feel.value = inDiscussion ? String(memory.scale || '') : (memory.emotion || '');
   const nameLabel = el('label', null, 'Username (optional)');
   const name = el('input'); name.type = 'text'; name.maxLength = CONFIG.limits.maxNameChars; name.value = memory.author_name || '';
   const note = el('p', 'small muted', 'Edits are checked the same way as new memories. If something gets flagged, it waits for review before it shows again.');
@@ -53,7 +91,10 @@ function editForm(memory, row) {
     if (!body.value.trim()) { msg.textContent = 'Write something first.'; msg.className = 'status error'; msg.hidden = false; return; }
     save.disabled = true;
     try {
-      const result = await editMyMemory(memory.id, { title: title.value, body: body.value, authorName: name.value, emotion: feel.value });
+      const result = await editMyMemory(memory.id, {
+        title: title.value, body: body.value, authorName: name.value,
+        emotion: inDiscussion ? null : feel.value, scale: inDiscussion && feel.value ? Number(feel.value) : null,
+      });
       await loadMine(result === 'pending' && memory.status === 'approved'
         ? 'Saved. Your edit was flagged, so the memory is hidden until the team checks it.'
         : 'Saved.');
@@ -78,7 +119,7 @@ function memoryRow(memory) {
 
   const info = el('div', 'grow');
   info.appendChild(el('p', null, memory.title || 'Untitled'));
-  const feeling = emotionTag(memory.emotion);
+  const feeling = feelingTag(memory);
   if (feeling) info.appendChild(feeling);
   const meta = el('p', 'small muted');
   meta.append(statusPill(memory), ` ${formatDate(memory.created_at)}${memory.edited_at ? ' · edited' : ''}`);
@@ -86,7 +127,7 @@ function memoryRow(memory) {
   row.appendChild(info);
 
   const read = el('button', null, 'Read'); read.type = 'button';
-  read.addEventListener('click', () => openReader(memory));
+  read.addEventListener('click', () => openReader(memory, { reactions: 'counts' }));
   const edit = el('button', null, 'Edit'); edit.type = 'button';
   edit.addEventListener('click', () => { row.hidden = true; row.after(editForm(memory, row)); });
   const del = el('button', 'danger', 'Delete'); del.type = 'button';
@@ -158,7 +199,9 @@ async function render() {
   $('who').textContent = `Signed in as ${user.email}`;
   $('team-link').hidden = !(await myRole());
   try { emotions = await fetchEmotions(); } catch { emotions = []; }
+  try { scales = await fetchScaleColors(); } catch { scales = []; }
   loadMine();
+  loadMyDiscussions();
 }
 
 render();

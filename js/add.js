@@ -1,10 +1,17 @@
 // "Add a memory" page: the QR code points here.
-import { addMemory, preparePhoto, isConfigured, friendlyError, currentUser, fetchEmotions } from './backend.js';
+import {
+  addMemory, preparePhoto, isConfigured, friendlyError, currentUser, fetchEmotions,
+  fetchSettings, fetchDiscussion, fetchScaleColors,
+} from './backend.js';
 import { CONFIG } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX = CONFIG.limits.maxBodyChars;
 let activeTab = 'typed';
+// add.html?d=12 adds to discussion 12 (with the slider) instead of the main monument (with emotions).
+const discussionId = Number(new URLSearchParams(location.search).get('d')) || null;
+let discussionOpen = !discussionId;
+let chosenScale = null;
 
 // ---------------------------------------------------------------------------
 // Tabs, status, counters
@@ -227,6 +234,7 @@ $('submit').addEventListener('click', async () => {
   if (body.length > MAX) { showStatus(`Please shorten it to ${MAX.toLocaleString()} characters.`, 'error'); return; }
   if (!$('consent').checked) { showStatus('Please tick the box to confirm your memory will be public.', 'error'); return; }
 
+  if (!discussionOpen) { showStatus('This discussion isn’t open right now.', 'error'); return; }
   const button = $('submit');
   button.disabled = true;
   button.textContent = photoBlob ? 'Uploading your photo...' : 'Adding...';
@@ -238,7 +246,9 @@ $('submit').addEventListener('click', async () => {
       authorName: $('author').value,
       photoBlob,
       sourceFileName: activeTab === 'document' ? documentFileName : null,
-      emotion: chosenEmotion,
+      emotion: discussionId ? null : chosenEmotion,
+      discussionId,
+      scale: discussionId ? chosenScale : null,
     });
 
     if (status === 'approved') {
@@ -248,11 +258,16 @@ $('submit').addEventListener('click', async () => {
     } else {
       $('done-title').textContent = 'Thank you. Your memory is waiting for approval.';
       $('done-text').textContent = photoBlob
-        ? 'Memories with photos are checked by the owner first. It will appear on the monument once approved.'
-        : 'It will appear on the monument after a quick check by the owner.';
+        ? 'Memories with photos are checked by the team first. It will appear once approved.'
+        : 'It will appear after a quick check by the team.';
       $('done-view').textContent = 'See the monument';
     }
     $('done-account').hidden = !signedInUser;
+    if (discussionId) {
+      $('done-view').href = `view.html?d=${discussionId}`;
+      if (status === 'approved') { $('done-title').textContent = 'Your memory is part of the discussion.'; $('done-view').textContent = 'See it at the altar'; }
+      else $('done-view').textContent = 'See the discussion';
+    }
     $('form-page').hidden = true;
     $('done-page').hidden = false;
     window.scrollTo(0, 0);
@@ -265,3 +280,82 @@ $('submit').addEventListener('click', async () => {
 });
 
 $('add-another').addEventListener('click', () => window.location.reload());
+
+// ---------------------------------------------------------------------------
+// Discussions, the slider, and what the team has switched on or off
+// ---------------------------------------------------------------------------
+function closeForm(message) {
+  discussionOpen = false;
+  $('closed').textContent = message;
+  $('closed').hidden = false;
+  $('submit').disabled = true;
+}
+
+async function setUpSlider() {
+  let levels = [];
+  try { levels = await fetchScaleColors(); } catch { /* defaults below */ }
+  const slider = $('scale-slider');
+  if (levels.length === 8) {
+    // A bar of the 8 colours, left (very positive) to right (very negative).
+    const stops = levels.map((l, i) => `${l.color} ${(i / 8) * 100}% ${((i + 1) / 8) * 100}%`).join(', ');
+    slider.style.setProperty('--scale-gradient', `linear-gradient(90deg, ${stops})`);
+  }
+  const show = () => {
+    const l = levels.find((x) => x.level === chosenScale);
+    slider.classList.toggle('unset', chosenScale === null);
+    $('scale-clear').hidden = chosenScale === null;
+    const out = $('scale-value');
+    out.replaceChildren();
+    if (chosenScale === null) { out.textContent = 'Not set: drag or tap the bar to choose.'; return; }
+    slider.style.setProperty('--scale-thumb', l?.color || '#fff');
+    const dot = document.createElement('span');
+    dot.className = 'scale-dot';
+    dot.style.background = l?.color || '#fff';
+    out.append(dot, `${l?.label || ''} (${chosenScale} of 8)`);
+  };
+  slider.classList.add('unset');
+  slider.addEventListener('input', () => { chosenScale = Number(slider.value); show(); });
+  slider.addEventListener('pointerdown', () => { if (chosenScale === null) { chosenScale = Number(slider.value); show(); } });
+  $('scale-clear').addEventListener('click', () => { chosenScale = null; slider.value = 4; show(); });
+  show();
+}
+
+async function applyMode() {
+  if (!isConfigured()) return;
+  const settings = await fetchSettings();
+
+  if (discussionId) {
+    $('emotion-section').hidden = true;
+    $('scale-section').hidden = false;
+    $('add-heading').textContent = 'Add to a discussion';
+    $('add-intro').textContent = 'It will float around this discussion’s altar for everyone who opens it.';
+    $('submit').textContent = 'Add to the discussion';
+    $('see-link').href = `view.html?d=${discussionId}`;
+    $('see-link').textContent = 'See the altar';
+    let d = null;
+    try { d = await fetchDiscussion(discussionId); } catch { /* shown below */ }
+    if (!d) { closeForm('This discussion doesn’t exist or isn’t available.'); return; }
+    $('discussion-card').hidden = false;
+    $('discussion-title').textContent = d.title;
+    $('discussion-topic').textContent = d.topic;
+    if (d.status !== 'approved') closeForm('This discussion is waiting for the team to approve it.');
+    else discussionOpen = true;
+    if (!settings.allow_discussion_memories) closeForm('Adding memories to discussions is paused right now.');
+    setUpSlider();
+  } else if (!settings.allow_main_memories) {
+    closeForm('Adding memories to the monument is paused right now.');
+  }
+
+  if (!settings.allow_photos) $('photo-section').hidden = true;
+  if (!settings.approve_photos) $('photo-approval-note').hidden = true;
+  if (!settings.allow_documents) {
+    $('format-tabs').hidden = true;
+    $('panel-document').hidden = true;
+    $('panel-typed').hidden = false;
+    activeTab = 'typed';
+  }
+  if (settings.approve_all_memories) {
+    $('add-intro').textContent += ' Every memory is checked by the team before it appears.';
+  }
+}
+applyMode();

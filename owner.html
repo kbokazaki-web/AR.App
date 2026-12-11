@@ -73,6 +73,13 @@
         </div>
       </div>
 
+      <div class="card" id="settings-card">
+        <h2>Site settings</h2>
+        <p class="small muted">Switch things on or off for everyone. Changes apply straight away (visitors see them on their next page load or within about 20 seconds in the viewer).</p>
+        <div id="settings-list"></div>
+        <div id="settings-status" class="status" hidden></div>
+      </div>
+
       <div class="card" id="models-card" hidden>
         <h2>Unreal models</h2>
         <p class="small muted">Export from Unreal as <strong>glTF binary (.glb)</strong> (File › Export Selected, with the glTF Exporter plugin on), then upload here. Visitors get the new model the next time they open the viewer. Up to 50 MB; smaller loads faster on phones.</p>
@@ -97,6 +104,16 @@
             <button type="button" class="danger" data-remove="memory" hidden>Remove upload</button>
           </div>
         </div>
+        <div class="asset-block">
+          <h3 style="margin:.2rem 0">Mini altar (discussions)</h3>
+          <p class="small muted">The small table-top monument each discussion appears as. It's shown about 50 cm tall; its memories float around it.</p>
+          <p class="small muted" id="asset-altar-state">Checking...</p>
+          <input type="file" id="asset-altar-file" accept=".glb,model/gltf-binary">
+          <div class="row" style="margin-top:10px">
+            <button type="button" class="primary" data-upload="altar">Upload altar</button>
+            <button type="button" class="danger" data-remove="altar" hidden>Remove upload</button>
+          </div>
+        </div>
         <div id="asset-status" class="status" hidden></div>
       </div>
 
@@ -108,13 +125,35 @@
       </div>
 
       <div class="card">
+        <h2>Discussion slider colours</h2>
+        <p class="small muted">The 8 colours people choose from when adding a memory to a discussion, from 1 (very positive, left) to 8 (very negative, right). You can also rename each step.</p>
+        <div id="scale-colors"></div>
+        <div id="scale-status" class="status" hidden></div>
+      </div>
+
+      <div class="card">
+        <h2>Reaction emoji</h2>
+        <p class="small muted">The 5 reactions people can give memories. Change an emoji and its existing counts stay with it.</p>
+        <div id="reaction-types"></div>
+        <div id="reactions-status" class="status" hidden></div>
+      </div>
+
+      <div class="card">
+        <h2>Discussions <span class="badge" id="discussions-pending-count">0</span></h2>
+        <p class="small muted">Discussions waiting for review (flagged words, repeat-strike addresses, 3 reports, or all of them when "approve new discussions" is on), then the open ones. Reject deletes a discussion with its memories and adds a strike to whoever started it.</p>
+        <div id="discussions-pending"></div>
+        <h3>Open discussions</h3>
+        <div id="discussions-open"></div>
+      </div>
+
+      <div class="card">
         <h2>Waiting for review <span class="badge" id="pending-count">0</span></h2>
         <p class="small muted">Photos, flagged words, repeat-strike addresses and reported memories wait here. Approve to put it on the monument; Reject deletes it permanently and adds a strike to the address that posted it.</p>
         <div id="pending-list"></div>
       </div>
 
       <div class="card">
-        <h2>On the monument</h2>
+        <h2>On the monument and in discussions</h2>
         <p class="small muted">Reject anything that shouldn't be there. Numbers show how many reports it has (3 hides it automatically).</p>
         <div id="approved-list"></div>
       </div>
