@@ -166,17 +166,18 @@ alter table public.memories add column if not exists emotion text references pub
 create index if not exists memories_emotion on public.memories (emotion);
 
 -- The Unreal models uploaded from the team page (files live in the 'site-assets' bucket):
--- the main monument, the memory object, and the mini altar used for discussions.
+-- the main monument's base and floating piece, the memory object, and the mini altar's base and
+-- floating piece (used for discussions).
 create table if not exists public.site_assets (
-  name       text primary key check (name in ('monument', 'memory', 'altar')),
-  path       text not null check (path ~ '^(monument|memory|altar)-[0-9]+\.glb$'),
+  name       text primary key check (name in ('monument', 'monument_float', 'memory', 'altar', 'altar_float')),
+  path       text not null check (path ~ '^(monument|monument_float|memory|altar|altar_float)-[0-9]+\.glb$'),
   size_bytes bigint,
   updated_at timestamptz not null default now()
 );
 alter table public.site_assets drop constraint if exists site_assets_name_check;
-alter table public.site_assets add constraint site_assets_name_check check (name in ('monument', 'memory', 'altar'));
+alter table public.site_assets add constraint site_assets_name_check check (name in ('monument', 'monument_float', 'memory', 'altar', 'altar_float'));
 alter table public.site_assets drop constraint if exists site_assets_path_check;
-alter table public.site_assets add constraint site_assets_path_check check (path ~ '^(monument|memory|altar)-[0-9]+\.glb$');
+alter table public.site_assets add constraint site_assets_path_check check (path ~ '^(monument|monument_float|memory|altar|altar_float)-[0-9]+\.glb$');
 
 -- Discussions: mini altars anyone can start, with a title and a topic (shown when you tap the
 -- altar). Optionally pinned to a spot; anyone can also open one on a table near them.
@@ -1151,12 +1152,12 @@ drop policy if exists "site-assets: owners list"   on storage.objects;
 drop policy if exists "site-assets: owners update" on storage.objects;
 drop policy if exists "site-assets: owners delete" on storage.objects;
 create policy "site-assets: owners upload" on storage.objects for insert to authenticated
-  with check (bucket_id = 'site-assets' and name ~ '^(monument|memory|altar)-[0-9]+\.glb$' and public.is_owner());
+  with check (bucket_id = 'site-assets' and name ~ '^(monument|monument_float|memory|altar|altar_float)-[0-9]+\.glb$' and public.is_owner());
 create policy "site-assets: owners list" on storage.objects for select to authenticated
   using (bucket_id = 'site-assets' and public.is_owner());
 create policy "site-assets: owners update" on storage.objects for update to authenticated
   using (bucket_id = 'site-assets' and public.is_owner())
-  with check (bucket_id = 'site-assets' and name ~ '^(monument|memory|altar)-[0-9]+\.glb$' and public.is_owner());
+  with check (bucket_id = 'site-assets' and name ~ '^(monument|monument_float|memory|altar|altar_float)-[0-9]+\.glb$' and public.is_owner());
 create policy "site-assets: owners delete" on storage.objects for delete to authenticated
   using (bucket_id = 'site-assets' and public.is_owner());
 

@@ -523,11 +523,17 @@ async function loadDiscussions() {
 // Unreal models (owners only)
 // ---------------------------------------------------------------------------
 const ASSET_DEFAULT = {
-  monument: 'Not uploaded: using assets/monument.glb from the website files, or a placeholder sculpture.',
+  monument: 'Not uploaded: using assets/monument.glb from the website files, or a stand-in plinth.',
+  monument_float: 'Not uploaded: using assets/monument-float.glb from the website files, or a stand-in knot sculpture (only when the base is the stand-in too).',
   memory: 'Not uploaded: using assets/memory.glb from the website files, or plain glowing orbs.',
-  altar: 'Not uploaded: using assets/altar.glb from the website files, or a stand-in pedestal with a crystal.',
+  altar: 'Not uploaded: using assets/altar.glb from the website files, or a stand-in pedestal.',
+  altar_float: 'Not uploaded: using assets/altar-float.glb from the website files, or a stand-in crystal (only when the base is the stand-in too).',
 };
-const ASSET_NAME = { monument: 'Monument', memory: 'Memory object', altar: 'Mini altar' };
+const ASSET_NAME = {
+  monument: 'Monument base', monument_float: 'Monument floating piece', memory: 'Memory object',
+  altar: 'Mini altar base', altar_float: 'Mini altar floating piece',
+};
+const ASSET_NAMES = Object.keys(ASSET_NAME);
 
 function formatSize(bytes) {
   if (!bytes) return '';
@@ -538,7 +544,7 @@ async function loadAssets() {
   let assets = {};
   try { assets = await fetchSiteAssets(); }
   catch (err) { status('asset-status', friendlyError(err), 'error'); }
-  for (const name of ['monument', 'memory', 'altar']) {
+  for (const name of ASSET_NAMES) {
     const a = assets[name];
     $(`asset-${name}-state`).textContent = a
       ? `Uploaded ${formatDate(a.updated_at)}${a.size_bytes ? ` · ${formatSize(a.size_bytes)}` : ''}.`

@@ -84,19 +84,30 @@
         <h2>Unreal models</h2>
         <p class="small muted">Export from Unreal as <strong>glTF binary (.glb)</strong> (File › Export Selected, with the glTF Exporter plugin on), then upload here. Visitors get the new model the next time they open the viewer. Up to 50 MB; smaller loads faster on phones.</p>
 
+        <p class="small muted">The monument and the mini altar each have two parts: a <strong>base</strong> that sits on the ground (or table) and a <strong>floating piece</strong> that hovers above its centre, slowly bobbing, turning and glowing in the top emotion colour. Export them as two separate files. If you upload only a base, it's shown on its own (no stand-in floating piece).</p>
         <div class="asset-block">
-          <h3 style="margin:.2rem 0">Monument</h3>
+          <h3 style="margin:.2rem 0">Monument base</h3>
+          <p class="small muted">What stands on the ground. Put empty objects named <strong>Memory_1</strong>, <strong>Memory_2</strong>... on it if you want memories to rest at set spots.</p>
           <p class="small muted" id="asset-monument-state">Checking...</p>
           <input type="file" id="asset-monument-file" accept=".glb,model/gltf-binary">
           <div class="row" style="margin-top:10px">
-            <button type="button" class="primary" data-upload="monument">Upload monument</button>
+            <button type="button" class="primary" data-upload="monument">Upload monument base</button>
             <button type="button" class="danger" data-remove="monument" hidden>Remove upload</button>
           </div>
         </div>
-
+        <div class="asset-block">
+          <h3 style="margin:.2rem 0">Monument floating piece</h3>
+          <p class="small muted">Hovers above the centre of the base. Model it around its own middle; its glow colour is set by the site.</p>
+          <p class="small muted" id="asset-monument_float-state">Checking...</p>
+          <input type="file" id="asset-monument_float-file" accept=".glb,model/gltf-binary">
+          <div class="row" style="margin-top:10px">
+            <button type="button" class="primary" data-upload="monument_float">Upload floating piece</button>
+            <button type="button" class="danger" data-remove="monument_float" hidden>Remove upload</button>
+          </div>
+        </div>
         <div class="asset-block">
           <h3 style="margin:.2rem 0">Memory object</h3>
-          <p class="small muted">What each memory looks like on the monument. It's tinted with the memory's emotion colour. Name a material <strong>Emotion</strong> in Unreal to colour only that part. Keep it light: there's one per memory.</p>
+          <p class="small muted">What each memory looks like. It's tinted with the memory's emotion colour. Name a material <strong>Emotion</strong> in Unreal to colour only that part. Keep it light: there's one per memory.</p>
           <p class="small muted" id="asset-memory-state">Checking...</p>
           <input type="file" id="asset-memory-file" accept=".glb,model/gltf-binary">
           <div class="row" style="margin-top:10px">
@@ -105,13 +116,23 @@
           </div>
         </div>
         <div class="asset-block">
-          <h3 style="margin:.2rem 0">Mini altar (discussions)</h3>
-          <p class="small muted">The small table-top monument each discussion appears as. It's shown about 50 cm tall; its memories float around it.</p>
+          <h3 style="margin:.2rem 0">Mini altar base (discussions)</h3>
+          <p class="small muted">The small table-top base each discussion appears as. The whole altar is shown about 50 cm tall; its memories float around it.</p>
           <p class="small muted" id="asset-altar-state">Checking...</p>
           <input type="file" id="asset-altar-file" accept=".glb,model/gltf-binary">
           <div class="row" style="margin-top:10px">
-            <button type="button" class="primary" data-upload="altar">Upload altar</button>
+            <button type="button" class="primary" data-upload="altar">Upload altar base</button>
             <button type="button" class="danger" data-remove="altar" hidden>Remove upload</button>
+          </div>
+        </div>
+        <div class="asset-block">
+          <h3 style="margin:.2rem 0">Mini altar floating piece</h3>
+          <p class="small muted">Hovers above the centre of the altar base and glows.</p>
+          <p class="small muted" id="asset-altar_float-state">Checking...</p>
+          <input type="file" id="asset-altar_float-file" accept=".glb,model/gltf-binary">
+          <div class="row" style="margin-top:10px">
+            <button type="button" class="primary" data-upload="altar_float">Upload floating piece</button>
+            <button type="button" class="danger" data-remove="altar_float" hidden>Remove upload</button>
           </div>
         </div>
         <div id="asset-status" class="status" hidden></div>

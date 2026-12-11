@@ -110,52 +110,56 @@ scene.add(camera);
 // ---------------------------------------------------------------------------
 // Stand-in for a discussion's mini altar until an altar model is uploaded: a small pedestal with
 // a glowing crystal. Built at monument scale; the whole altar is scaled to CONFIG.altar.heightM.
-function placeholderAltar() {
+// Stand-ins until models are uploaded. Every monument and altar is two parts: a BASE that sits on
+// the ground/table, and a FLOATING piece above it that bobs, turns and glows (see "Floating piece").
+// The whole stand-in (base + floating piece) is scaled to CONFIG.model.placeholderHeightM; an altar
+// to CONFIG.altar.heightM.
+
+function placeholderAltarBase() {
   const group = new THREE.Group();
   const stone = new THREE.MeshStandardMaterial({ color: 0xe6e0d4, roughness: 0.75 });
-  const crystalMat = new THREE.MeshStandardMaterial({ color: 0xbfe3ff, emissive: 0x6fb6ff, emissiveIntensity: 0.6, roughness: 0.15, metalness: 0.1 });
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.05, 0.35, 48), stone);
   base.position.y = 0.175;
   const column = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, 0.9, 32), stone);
   column.position.y = 0.8;
   const top = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.55, 0.18, 40), stone);
   top.position.y = 1.34;
-  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), crystalMat);
-  crystal.position.y = 1.78;
-  crystal.scale.set(1, 1.5, 1);
-  crystal.name = 'AltarCrystal';
-  group.add(base, column, top, crystal);
+  group.add(base, column, top);
   group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  const wrapper = new THREE.Group();
-  wrapper.add(group);
-  const clip = new THREE.AnimationClip('altar-spin', 16, [
-    new THREE.NumberKeyframeTrack('AltarCrystal.rotation[y]', [0, 16], [0, Math.PI * 2]),
-  ]);
-  return { scene: wrapper, animations: [clip] };
+  return { scene: group, animations: [] };
 }
 
-function placeholderMonument() {
-  const group = new THREE.Group();
+function placeholderAltarFloat() {
+  const crystalMat = new THREE.MeshStandardMaterial({ color: 0xdfefff, emissive: 0xffffff, emissiveIntensity: 0.3, roughness: 0.15, metalness: 0.1 });
+  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), crystalMat);
+  crystal.scale.set(1, 1.5, 1);
+  crystal.castShadow = true;
+  const g = new THREE.Group();
+  g.add(crystal);
+  return { scene: g, animations: [] };
+}
+
+
+function placeholderMonumentBase() {
   const stone = new THREE.MeshStandardMaterial({ color: 0xd8d2c6, roughness: 0.8 });
-  const bronze = new THREE.MeshStandardMaterial({ color: 0xb08d57, metalness: 0.85, roughness: 0.35 });
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 0.8, 48), stone);
-  plinth.position.y = 0.4;
-  const sculpture = new THREE.Mesh(new THREE.TorusKnotGeometry(0.75, 0.22, 200, 24, 2, 3), bronze);
-  sculpture.position.y = 2.0;
-  sculpture.name = 'Placeholder';
-  group.add(plinth, sculpture);
-  group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  // Scale it to CONFIG.model.placeholderHeightM (about a person's height). The extra wrapper keeps
-  // this size when the model scale from config.js is applied on top.
-  const height = new THREE.Box3().setFromObject(group).getSize(new THREE.Vector3()).y || 1;
-  group.scale.setScalar(CONFIG.model.placeholderHeightM / height);
-  const wrapper = new THREE.Group();
-  wrapper.add(group);
-  // Gentle spin so you can see animation works.
-  const clip = new THREE.AnimationClip('placeholder-spin', 12, [
-    new THREE.NumberKeyframeTrack('Placeholder.rotation[y]', [0, 12], [0, Math.PI * 2]),
-  ]);
-  return { scene: wrapper, animations: [clip] };
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.67, 0.79, 0.49, 48), stone);
+  plinth.position.y = 0.245;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  const g = new THREE.Group();
+  g.add(plinth);
+  g.userData.placeholder = true;
+  return { scene: g, animations: [] };
+}
+
+function placeholderMonumentFloat() {
+  const bronze = new THREE.MeshStandardMaterial({ color: 0xb08d57, metalness: 0.85, roughness: 0.35, emissive: 0xffffff, emissiveIntensity: 0.15 });
+  const knot = new THREE.Mesh(new THREE.TorusKnotGeometry(0.46, 0.135, 200, 24, 2, 3), bronze);
+  knot.castShadow = true;
+  const g = new THREE.Group();
+  g.add(knot);
+  g.userData.placeholder = true;
+  return { scene: g, animations: [] };
 }
 
 function gltfLoader() {
@@ -180,12 +184,19 @@ async function loadModels() {
   try { if (isConfigured()) uploaded = await fetchSiteAssets(); } catch (err) { console.warn('Couldn’t check uploaded models', err); }
   const loader = gltfLoader();
   const altar = Boolean(state.discussionId);
-  const [monumentGltf, memoryGltf] = await Promise.all([
-    altar ? loadFirst(loader, [uploaded.altar?.url, CONFIG.altar.url]) : loadFirst(loader, [uploaded.monument?.url, CONFIG.model.url]),
+  // Base: uploaded > file in assets/ > stand-in. Floating piece: uploaded > file in assets/ >
+  // stand-in (only when the base is the stand-in too; an uploaded base on its own may be complete).
+  const baseName = altar ? 'altar' : 'monument';
+  const cfg = altar ? CONFIG.altar : CONFIG.model;
+  const [baseGltf, floatGltf, memoryGltf] = await Promise.all([
+    loadFirst(loader, [uploaded[baseName]?.url, cfg.url]),
+    loadFirst(loader, [uploaded[`${baseName}_float`]?.url, cfg.floatUrl]),
     loadFirst(loader, [uploaded.memory?.url, CONFIG.memories.objectUrl]),
   ]);
   prepareMemoryTemplate(memoryGltf);
-  addMonument(monumentGltf || (altar ? placeholderAltar() : placeholderMonument()));
+  const base = baseGltf || (altar ? placeholderAltarBase() : placeholderMonumentBase());
+  const floating = floatGltf || (baseGltf ? null : (altar ? placeholderAltarFloat() : placeholderMonumentFloat()));
+  addMonument(base, floating);
 }
 
 // The memory object: centred and scaled so its largest side is CONFIG.memories.objectSizeM.
@@ -204,7 +215,7 @@ function prepareMemoryTemplate(gltf) {
   memoryClips = gltf.animations || [];
 }
 
-function addMonument(gltf) {
+function addMonument(gltf, floatGltf = null) {
   const model = gltf.scene;
   model.scale.setScalar(CONFIG.model.scale);
   model.traverse((o) => {
@@ -213,21 +224,29 @@ function addMonument(gltf) {
   });
   modelRoot.add(model);
 
-  // Sit the model on the ground (lowest point at y = 0). Measured with the monument unscaled.
+  // Sit the base on the ground (lowest point at y = 0). Measured with the monument unscaled.
   const keepScale = monument.scale.x;
+  const keepYaw = monument.rotation.y;
   monument.scale.setScalar(1);
+  monument.rotation.set(0, 0, 0);
   monument.updateMatrixWorld(true);
-  modelBounds = new THREE.Box3().setFromObject(model);
-  model.position.y -= modelBounds.min.y;
+  let bounds = new THREE.Box3().setFromObject(model);
+  model.position.y -= bounds.min.y;
   model.updateMatrixWorld(true);
-  modelBounds = new THREE.Box3().setFromObject(model);
+  bounds = new THREE.Box3().setFromObject(model);
+
+  // The floating piece: centred over the base, a little above its top.
+  if (floatGltf) addFloatingPiece(floatGltf, bounds);
+  modelBounds = bounds.clone();
+  if (floating.rest) modelBounds.union(floating.restBounds);
   monument.scale.setScalar(keepScale);
+  monument.rotation.y = keepYaw;
 
   // A discussion's altar is small (table-top): scale the whole thing, memories included.
-  if (state.discussionId) {
-    const h = modelBounds.getSize(new THREE.Vector3()).y || 1;
-    monument.scale.setScalar(CONFIG.altar.heightM / h);
-  }
+  // The main monument's stand-in is scaled to about a person's height.
+  const h = modelBounds.getSize(new THREE.Vector3()).y || 1;
+  if (state.discussionId) monument.scale.setScalar(CONFIG.altar.heightM / h);
+  else if (model.userData.placeholder) monument.scale.setScalar(CONFIG.model.placeholderHeightM / h);
 
   if (gltf.animations?.length) {
     mixer = new THREE.AnimationMixer(model);
@@ -235,6 +254,83 @@ function addMonument(gltf) {
   }
   rebuildMemoryNodes({ glide: false });   // first real layout: no glide
   updateMonumentGlow();
+}
+
+// ---------------------------------------------------------------------------
+// Floating piece: hovers above the base, bobbing and slowly turning, and glows: in the monument's
+// top emotion colour once its glow is on (fading between colours on a tie), softly otherwise.
+// ---------------------------------------------------------------------------
+const floating = { pivot: null, rest: null, restBounds: null, materials: [], halo: null, mixer: null, size: 1, colors: [] };
+
+function addFloatingPiece(gltf, baseBounds) {
+  const piece = gltf.scene;
+  piece.scale.multiplyScalar(CONFIG.model.scale);
+  piece.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(piece);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  piece.position.sub(center);                     // turn around its own middle
+  const pivot = new THREE.Group();
+  pivot.name = 'FloatingPiece';
+  pivot.add(piece);
+  const baseCenter = baseBounds.getCenter(new THREE.Vector3());
+  const gap = Math.max(size.y * CONFIG.float.gapRatio, 0.02);
+  pivot.position.set(baseCenter.x, baseBounds.max.y + gap + size.y / 2, baseCenter.z);
+  modelRoot.add(pivot);
+
+  // Its own copies of materials, so it can glow without changing anything else.
+  floating.materials = [];
+  piece.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.material = [].concat(o.material).map((m) => {
+      const c = m.clone();
+      if (c.emissive) { c.emissive = new THREE.Color(1, 1, 1); c.emissiveIntensity = 0; floating.materials.push(c); }
+      return c;
+    });
+    if (o.material.length === 1) o.material = o.material[0];
+  });
+
+  // Soft glow around it.
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture(), color: new THREE.Color(CONFIG.float.idleColor), blending: THREE.AdditiveBlending,
+    transparent: true, depthWrite: false, opacity: 0.5,
+  }));
+  halo.scale.setScalar(Math.max(size.x, size.y, size.z) * 2.2);
+  halo.raycast = () => {};                        // taps go to the piece itself, not its glow
+  pivot.add(halo);
+
+  if (gltf.animations?.length) {
+    floating.mixer = new THREE.AnimationMixer(piece);
+    gltf.animations.forEach((clip) => floating.mixer.clipAction(clip).play());
+  }
+  floating.pivot = pivot;
+  floating.halo = halo;
+  floating.size = Math.max(size.x, size.y, size.z);
+  floating.rest = pivot.position.clone();
+  floating.restBounds = new THREE.Box3().setFromCenterAndSize(pivot.position.clone(), size.clone().multiplyScalar(1.05));
+  floating.restBounds.max.y += size.y * CONFIG.float.bobRatio;
+}
+
+const floatColor = new THREE.Color();
+const floatColorB = new THREE.Color();
+function animateFloating(t, dt) {
+  if (!floating.pivot) return;
+  const f = CONFIG.float;
+  floating.mixer?.update(dt);
+  floating.pivot.position.y = floating.rest.y + Math.sin((t / f.bobSeconds) * Math.PI * 2) * floating.size * f.bobRatio;
+  floating.pivot.rotation.y += dt * f.spinDegPerSec * DEG;
+
+  // Colour: the top emotion colour(s), fading between them on a tie; idle colour otherwise.
+  const colors = floating.colors.length ? floating.colors : [f.idleColor];
+  const step = (t / f.colorFadeSeconds) % colors.length;
+  const a = Math.floor(step);
+  floatColor.set(colors[a]).lerp(floatColorB.set(colors[(a + 1) % colors.length]), THREE.MathUtils.smoothstep(step - a, 0.6, 1));
+  const pulse = 0.75 + 0.25 * Math.sin(t * 1.2);
+  const strength = floating.colors.length ? f.glowStrength : f.idleGlowStrength;
+  for (const m of floating.materials) { m.emissive.copy(floatColor); m.emissiveIntensity = strength * pulse; }
+  floating.halo.material.color.copy(floatColor);
+  floating.halo.material.opacity = Math.min(1, strength * 0.9 * pulse);
 }
 
 function loadSound() {
@@ -372,6 +468,7 @@ function updateMonumentGlow() {
   const feelingColor = (k) => (k[0] === 's' ? scaleInfo(Number(k.slice(1)))?.color : emotionInfo(k.slice(1))?.color);
   const emotionColors = cfg.enabled ? topColors(feelings, feelingColor, cfg.minFeelingMemories) : [];
 
+  floating.colors = emotionColors;
   const size = modelBounds.getSize(new THREE.Vector3());
   const key = `${emotionColors.join()}|${size.toArray().map((v) => v.toFixed(2)).join()}`;
   if (key === glowState.key) return;
@@ -387,7 +484,7 @@ function updateMonumentGlow() {
       transparent: true, depthWrite: false, opacity: cfg.strength * 0.6,
     }));
     aura.scale.setScalar(Math.max(size.y, wide) * 1.7);
-    aura.position.y = size.y * 0.5;
+    aura.position.y = floating.rest ? floating.rest.y : size.y * 0.5;
     glowRoot.add(aura);
     glowState.aura = aura;
 
@@ -397,7 +494,7 @@ function updateMonumentGlow() {
     const geo = new THREE.PlaneGeometry(length, wide * 0.14).translate(length / 2, 0, 0);
     geo.userData.crossAxis = 'x';
     const rays = new THREE.Group();
-    rays.position.y = size.y * 0.55;
+    rays.position.y = floating.rest ? floating.rest.y : size.y * 0.55;   // radiate from the floating piece
     for (let i = 0; i < cfg.rayCount; i++) {
       const ray = crossedPlanes(geo, glowMaterial(rayTex, emotionColors[i % emotionColors.length], cfg.strength));
       ray.rotation.y = (i / cfg.rayCount) * Math.PI * 2;
@@ -421,6 +518,11 @@ function animateGlow(t, dt) {
     }
   }
   if (glowState.aura) glowState.aura.material.opacity = strength * (0.5 + 0.15 * Math.sin(t * 0.6));
+  // Rays and aura move with the floating piece.
+  if (floating.pivot) {
+    if (glowState.rays) glowState.rays.position.y = floating.pivot.position.y;
+    if (glowState.aura) glowState.aura.position.y = floating.pivot.position.y;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1491,6 +1593,7 @@ renderer.setAnimationLoop(() => {
   const t = clock.elapsedTime;
   moveMemories(t);
   animateGlow(t, dt);
+  animateFloating(t, dt);
   const camLocal = monument.worldToLocal((state.xr ? renderer.xr.getCamera() : camera).getWorldPosition(new THREE.Vector3()));
   nodesRoot.children.forEach((node) => {
     const d = node.position.distanceTo(camLocal);
@@ -1529,7 +1632,7 @@ if (!navigator.mediaDevices?.getUserMedia) {
   $('start-status').hidden = false;
 }
 // For testing: view.html?debug exposes the camera and GPS filter in the browser console.
-if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius, xr, placeMonument, monument, nodesRoot, moveMemories, raycaster, tapTargets, THREE, glowState, updateMonumentGlow };
+if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius, xr, placeMonument, monument, nodesRoot, moveMemories, raycaster, tapTargets, THREE, glowState, updateMonumentGlow, floating, modelBounds: () => modelBounds };
 
 loadModels();
 loadSound();

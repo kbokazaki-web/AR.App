@@ -12,7 +12,8 @@ export const CONFIG = {
   // Owners can upload it on the team page (owner.html); that upload is used first.
   // Otherwise this file is used, and if it's missing too, a placeholder sculpture is shown.
   model: {
-    url: 'assets/monument.glb',
+    url: 'assets/monument.glb',          // the base
+    floatUrl: 'assets/monument-float.glb', // the floating piece above it
     // If the monument faces the wrong way after you set its direction on the owner page, adjust this once.
     headingOffsetDeg: 0,
     scale: 1,
@@ -28,10 +29,23 @@ export const CONFIG = {
     strength: 0.55,          // 0 = invisible, 1 = very bright
   },
 
+  // The floating piece above the base of the monument and of each altar.
+  float: {
+    gapRatio: 0.15,          // space between the base and the floating piece (fraction of the piece's height)
+    bobRatio: 0.08,          // how far it bobs up and down (fraction of its size)
+    bobSeconds: 6,           // one full up-and-down
+    spinDegPerSec: 8,        // slow turn
+    idleColor: '#FFE7B0',    // its glow before the emotion glow turns on
+    idleGlowStrength: 0.35,
+    glowStrength: 0.9,       // its glow once the emotion glow is on
+    colorFadeSeconds: 4,     // on a tie, how long each colour shows before fading to the next
+  },
+
   // Discussions' mini altars (small, table-top). Owners can upload an altar model on the team page;
   // otherwise this file, otherwise a stand-in pedestal with a glowing crystal.
   altar: {
-    url: 'assets/altar.glb',
+    url: 'assets/altar.glb',              // the base
+    floatUrl: 'assets/altar-float.glb',   // the floating piece above it
     heightM: 0.5,            // how tall an altar is (its memories scale with it)
     tableDropM: 0.6,         // "Place it near me" without AR tracking: set it this far below your eyes (about table height)
     nearbyDistanceM: 1.0,    // ... and this far in front of you when you aren't aiming down at something

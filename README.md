@@ -28,7 +28,10 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
   the floor near them: on Android (AR) you tap to set it down on a detected surface and it stays put;
   on other phones it's placed in front of you at about table height. Tapping the altar shows the topic.
   Memories in a discussion use an 8-step slider (1 very positive ... 8 very negative); the team sets the
-  8 colours. The team can upload an altar model (Unreal models > Mini altar).
+  8 colours. The team can upload an altar base and floating piece (Unreal models).
+- **Base + floating piece**: the monument and every altar are a base on the ground/table plus a piece
+  that hovers above its centre, slowly bobbing, turning and glowing: softly at first, then in the top
+  emotion colour once the glow turns on (fading between colours on a tie). Upload each part separately.
 - **Reactions**: 5 emoji (❤️ 🫂 😢 🤯 😓 by default; the team can change them) on every memory, one of
   each per person (per account, or per device without one). Counts are kept with each memory.
 - **Glow**: once more than 4 of a monument's memories have an emotion (or slider colour, for an altar), it
@@ -72,8 +75,10 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
    replace OWNER_EMAIL (one place) in `backend/supabase_setup.sql` and run it in the SQL Editor.
    Then in Authentication > Sign In / Providers > Email, turn **Confirm email** off (see below).
 2. Put the Project URL and publishable key in `js/config.js`.
-3. Upload your Unreal models on the team page (`owner.html` > Unreal models): the monument and the
-   memory object, as glTF binary (.glb). (Or put `monument.glb` / `memory.glb` in `assets/`.)
+3. Upload your Unreal models on the team page (`owner.html` > Unreal models), as glTF binary (.glb):
+   monument base, monument floating piece, memory object, altar base, altar floating piece. (Or put
+   `monument.glb`, `monument-float.glb`, `memory.glb`, `altar.glb`, `altar-float.glb` in `assets/`.)
+   Model each floating piece around its own middle; the site positions it above the base.
 4. Host the folder on any HTTPS static host (GitHub Pages, Netlify, Cloudflare Pages).
    Camera, GPS and compass only work over https.
 5. Open `owner.html`, sign in, drag the pin to the spot, set the direction, Mount.

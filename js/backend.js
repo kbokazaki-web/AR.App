@@ -245,7 +245,7 @@ export async function setEmotionColor(key, color) {
 }
 
 // ---------------------------------------------------------------------------
-// Unreal models uploaded from the team page ('monument' and 'memory')
+// Unreal models uploaded from the team page: monument (base), monument_float, memory, altar (base), altar_float
 // ---------------------------------------------------------------------------
 const ASSET_BUCKET = 'site-assets';
 
