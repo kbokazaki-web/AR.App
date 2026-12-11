@@ -274,6 +274,51 @@ function slotPosition(slotIndex) {
   return target.set(Math.cos(angle) * radius, height, Math.sin(angle) * radius);
 }
 
+// Each memory drifts very slowly around the monument, some clockwise and some anticlockwise,
+// while rising and sinking. The pattern comes from the memory's id, so it's the same every visit.
+function seededRandom(seed) {
+  // mulberry32, with the seed mixed first so neighbouring ids get unrelated patterns
+  let x = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) >>> 0;
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0;
+  return () => {
+    x = (x + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(x ^ (x >>> 15), 1 | x);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function orbitFor(memory, start, onSocket) {
+  const o = CONFIG.memories.orbit;
+  const rnd = seededRandom(Number(memory.id) || 1);
+  const between = ([a, b]) => a + (b - a) * rnd();
+  const size = modelBounds.getSize(new THREE.Vector3());
+  return {
+    enabled: o.enabled && !onSocket,              // memories placed on sockets in the model stay there
+    radius: Math.hypot(start.x, start.z) + (rnd() - 0.5) * 2 * o.radiusJitterM,
+    angle: Math.atan2(start.z, start.x),
+    direction: rnd() < 0.5 ? 1 : -1,              // clockwise or anticlockwise
+    speed: between(o.speedDegPerSec) * DEG,
+    // Keep the whole rise-and-fall above the ground and within the monument's height.
+    baseY: THREE.MathUtils.clamp(start.y, 0.3 + o.verticalRangeM, Math.max(size.y + 0.3 - o.verticalRangeM, 0.3 + o.verticalRangeM)),
+    rangeY: o.verticalRangeM,
+    minY: 0.25,
+    maxY: Math.max(size.y + 0.3, start.y),
+    periodY: between(o.verticalPeriodSec),
+    phaseY: rnd() * Math.PI * 2,
+  };
+}
+
+function moveMemories(t) {
+  for (const node of nodesRoot.children) {
+    const o = node.userData.orbit;
+    if (!o?.enabled) continue;
+    const a = o.angle + o.direction * o.speed * t;
+    const y = THREE.MathUtils.clamp(o.baseY + Math.sin((t / o.periodY) * Math.PI * 2 + o.phaseY) * o.rangeY, o.minY, o.maxY);
+    node.position.set(Math.cos(a) * o.radius, y, Math.sin(a) * o.radius);
+  }
+}
+
 function rebuildMemoryNodes() {
   monument.updateMatrixWorld(true);
   nodesRoot.clear();
@@ -299,6 +344,7 @@ function rebuildMemoryNodes() {
     tapTargets.push(tap);
 
     node.userData.phase = Math.random() * Math.PI * 2;
+    node.userData.orbit = orbitFor(memory, node.position, Boolean(memorySlots[Math.max(0, memory.slot_index)]));
     nodesRoot.add(node);
   }
   $('memory-count').textContent = state.memories.length ? `(${state.memories.length})` : '';
@@ -958,6 +1004,7 @@ renderer.setAnimationLoop(() => {
 
   // Orbs bob gently; tap targets grow with distance so far-away orbs are still easy to hit.
   const t = clock.elapsedTime;
+  moveMemories(t);
   const camLocal = monument.worldToLocal((state.xr ? renderer.xr.getCamera() : camera).getWorldPosition(new THREE.Vector3()));
   nodesRoot.children.forEach((node) => {
     node.children[0].position.y = Math.sin(t * 1.5 + node.userData.phase) * 0.03;
@@ -989,7 +1036,7 @@ if (!navigator.mediaDevices?.getUserMedia) {
   $('start-status').hidden = false;
 }
 // For testing: view.html?debug exposes the camera and GPS filter in the browser console.
-if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius, xr, placeMonument, monument };
+if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius, xr, placeMonument, monument, nodesRoot, moveMemories };
 
 loadModels();
 loadSound();

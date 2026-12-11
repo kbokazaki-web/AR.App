@@ -58,6 +58,15 @@ export const CONFIG = {
     helixStartM: 0.6,        // first ring height (used when the model has no Memory_0.. empties)
     ringSpacingM: 0.4,
     perRing: 10,
+    // Memories drift very slowly around the monument (each one clockwise or anticlockwise, picked
+    // at random) while rising and sinking. Memories on Memory_0.. sockets in the model stay put.
+    orbit: {
+      enabled: true,
+      speedDegPerSec: [0.8, 2.5],   // turning speed range: one lap takes about 2.5 to 7.5 minutes
+      verticalRangeM: 0.35,         // how far up and down each one drifts
+      verticalPeriodSec: [45, 110], // seconds for one full rise and fall
+      radiusJitterM: 0.15,          // small differences in distance from the monument, so they don't collide
+    },
     // Colours for memories with no emotion picked. (Emotion colours are set on the team page.)
     colors: { typed: '#ffd36b', document: '#c8a7ff', photo: '#7fd1ff' },
   },
