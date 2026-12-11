@@ -347,6 +347,7 @@ const SETTING_GROUPS = [
     ['allow_discussion_memories', 'Visitors can add memories to discussions', ''],
     ['allow_pinning', 'New discussions can be pinned to a spot', ''],
     ['allow_nearby_altars', 'Altars can be opened on a table nearby', 'Off: discussions only show at their pinned spot (and in the preview).'],
+    ['allow_altar_resize', 'Visitors can resize altars to fit', 'A size slider (and pinch) when an altar is shown through the camera. Off: every altar is the normal size.'],
   ]],
   ['What visitors can do', [
     ['allow_photos', 'Add a photo to a memory', ''],

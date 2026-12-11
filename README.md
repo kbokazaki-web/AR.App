@@ -29,6 +29,8 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
   on other phones it's placed in front of you at about table height. Tapping the altar shows the topic.
   Memories in a discussion use an 8-step slider (1 very positive ... 8 very negative); the team sets the
   8 colours. The team can upload an altar base and floating piece (Unreal models).
+  When an altar is shown through the camera, people can resize it to fit their table or space (Size
+  slider, or pinch; 20 cm to 1.5 m, remembered on their phone). The team can turn this off.
 - **Base + floating piece**: the monument and every altar are a base on the ground/table plus a piece
   that hovers above its centre, slowly bobbing, turning and glowing: softly at first, then in the top
   emotion colour once the glow turns on, when it also rises higher (fading between colours on a tie).

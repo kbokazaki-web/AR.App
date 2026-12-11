@@ -245,7 +245,7 @@ function addMonument(gltf, floatGltf = null) {
   // A discussion's altar is small (table-top): scale the whole thing, memories included.
   // The main monument's stand-in is scaled to about a person's height.
   const h = modelBounds.getSize(new THREE.Vector3()).y || 1;
-  if (state.discussionId) monument.scale.setScalar(CONFIG.altar.heightM / h);
+  if (state.discussionId) { altarSize.base = CONFIG.altar.heightM / h; applyAltarSize(altarSize.factor, { save: false }); }
   else if (model.userData.placeholder) monument.scale.setScalar(CONFIG.model.placeholderHeightM / h);
 
   if (gltf.animations?.length) {
@@ -1281,8 +1281,60 @@ async function startXr() {
 
 // Buttons on the HUD while in AR. Taps on page buttons shouldn't also count as taps in the scene.
 document.addEventListener('beforexrselect', (e) => {
-  if (e.target.closest && e.target.closest('button, a, input, .reader-overlay, .banner')) e.preventDefault();
+  if (e.target.closest && e.target.closest('button, a, input, .reader-overlay, .banner, .altar-size')) e.preventDefault();
 });
+
+// ---------------------------------------------------------------------------
+// Altar size: when an altar is shown through the camera (on a table, the floor, or at its pinned
+// spot), people can make it bigger or smaller to fit: the slider, or pinch with two fingers.
+// The team can switch this off (site setting "allow_altar_resize"). Remembered per discussion on
+// this device.
+// ---------------------------------------------------------------------------
+const altarSize = { base: 1, factor: 1, loaded: false, pinch: null };
+const canResizeAltar = () => Boolean(state.discussionId) && state.settings?.allow_altar_resize !== false;
+
+function applyAltarSize(factor, { save = true } = {}) {
+  const { min, max } = CONFIG.altar.resize;
+  altarSize.factor = THREE.MathUtils.clamp(factor, min, max);
+  monument.scale.setScalar(altarSize.base * altarSize.factor);
+  const input = $('altar-size-input');
+  input.value = String(Math.round(altarSize.factor * 100));
+  $('altar-size-value').textContent = `${Math.round(CONFIG.altar.heightM * altarSize.factor * 100)} cm`;
+  if (save) { try { localStorage.setItem(`altar-size-${state.discussionId}`, String(altarSize.factor)); } catch {} }
+}
+
+function updateSizeControl() {
+  if (!state.discussionId) return;
+  const allowed = canResizeAltar();
+  // First time the settings are known: use the size saved on this device (or the normal size).
+  if (state.settings && !altarSize.loaded) {
+    altarSize.loaded = true;
+    let saved = 1;
+    try { saved = Number(localStorage.getItem(`altar-size-${state.discussionId}`)) || 1; } catch {}
+    applyAltarSize(allowed ? saved : 1, { save: false });
+  }
+  // The team switched it off: back to the normal size.
+  if (state.settings && !allowed && altarSize.factor !== 1) applyAltarSize(1, { save: false });
+  const show = allowed && state.started && !state.demo && monument.visible;
+  if ($('altar-size').hidden === show) $('altar-size').hidden = !show;
+}
+
+$('altar-size-input').min = String(Math.round(CONFIG.altar.resize.min * 100));
+$('altar-size-input').max = String(Math.round(CONFIG.altar.resize.max * 100));
+$('altar-size-input').addEventListener('input', (e) => applyAltarSize(Number(e.target.value) / 100));
+$('altar-size-reset').addEventListener('click', () => applyAltarSize(1));
+
+// Pinch with two fingers anywhere on the view.
+const pinchDistance = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+document.addEventListener('touchstart', (e) => {
+  if (e.touches.length !== 2 || $('altar-size').hidden || e.target.closest?.('.reader-overlay')) return;
+  altarSize.pinch = { d: pinchDistance(e.touches), f: altarSize.factor };
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  if (!altarSize.pinch || e.touches.length !== 2) return;
+  applyAltarSize(altarSize.pinch.f * (pinchDistance(e.touches) / Math.max(altarSize.pinch.d, 1)));
+}, { passive: true });
+document.addEventListener('touchend', (e) => { if (e.touches.length < 2) altarSize.pinch = null; });
 $('xr-replace').addEventListener('click', () => {
   if (state.placeMode === 'nearby' && !state.xr) { placeNearbyCamera(); return; }
   resetPlacement();
@@ -1597,6 +1649,7 @@ renderer.setAnimationLoop(() => {
   moveMemories(t);
   animateGlow(t, dt);
   animateFloating(t, dt);
+  updateSizeControl();
   const camLocal = monument.worldToLocal((state.xr ? renderer.xr.getCamera() : camera).getWorldPosition(new THREE.Vector3()));
   nodesRoot.children.forEach((node) => {
     const d = node.position.distanceTo(camLocal);
@@ -1635,7 +1688,7 @@ if (!navigator.mediaDevices?.getUserMedia) {
   $('start-status').hidden = false;
 }
 // For testing: view.html?debug exposes the camera and GPS filter in the browser console.
-if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius, xr, placeMonument, monument, nodesRoot, moveMemories, raycaster, tapTargets, THREE, glowState, updateMonumentGlow, floating, modelBounds: () => modelBounds };
+if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius, xr, placeMonument, monument, nodesRoot, moveMemories, raycaster, tapTargets, THREE, glowState, updateMonumentGlow, floating, altarSize, applyAltarSize, modelBounds: () => modelBounds };
 
 loadModels();
 loadSound();

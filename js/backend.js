@@ -286,7 +286,7 @@ export async function removeSiteAsset(name) {
 // ---------------------------------------------------------------------------
 export const SETTINGS_DEFAULTS = {
   main_monument_visible: true, allow_main_memories: true, allow_discussions: true, allow_discussion_memories: true,
-  allow_pinning: true, allow_nearby_altars: true, allow_photos: true, allow_documents: true, allow_reactions: true,
+  allow_pinning: true, allow_nearby_altars: true, allow_altar_resize: true, allow_photos: true, allow_documents: true, allow_reactions: true,
   allow_signups: true, approve_photos: true, approve_discussions: false, approve_all_memories: false,
 };
 let settingsCache = null;

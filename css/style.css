@@ -176,6 +176,17 @@ body.xr { background: transparent !important; }
 body.xr #camera-feed, body.xr #scene { visibility: hidden; }
 body.fullscreen .xr-buttons { display: none !important; }
 
+/* Altar size slider (discussions) */
+.altar-size { top: auto; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 112px); left: 50%; right: auto; transform: translateX(-50%);
+  width: min(92vw, 420px); display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 999px;
+  background: rgba(20,20,24,.72); color: #fff; font-size: .85rem; backdrop-filter: blur(6px); }
+.altar-size[hidden] { display: none; }
+.altar-size input[type=range] { flex: 1; width: auto; accent-color: var(--accent); }
+.altar-size #altar-size-value { min-width: 3.6em; text-align: right; font-variant-numeric: tabular-nums; }
+.altar-size .link-button { color: var(--accent); }
+.altar-size label { margin: 0; color: #fff; font-size: .85rem; font-weight: 600; }
+body.fullscreen .altar-size { display: none !important; }
+
 /* Emoji reactions */
 .reactions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
 .reaction { min-height: 40px; padding: 6px 12px; gap: 6px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); font-weight: 700; }

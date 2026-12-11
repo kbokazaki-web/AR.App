@@ -285,6 +285,8 @@ create table if not exists public.site_settings (
   approve_all_memories      boolean not null default false,  -- every new memory waits for approval
   updated_at                timestamptz not null default now()
 );
+alter table public.site_settings add column if not exists
+  allow_altar_resize boolean not null default true;   -- visitors can resize an altar to fit their table/space
 insert into public.site_settings (id) values (1) on conflict (id) do nothing;
 
 create or replace function private.settings()

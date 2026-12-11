@@ -35,6 +35,14 @@
     <a class="button primary" href="add.html" id="hud-add">Add a memory</a>
     <button class="pill icon-button" id="fullscreen-button" type="button" aria-label="Full screen" title="Full screen">⛶</button>
   </div>
+  <!-- Altar size (discussions): slider; pinching also works. -->
+  <div class="hud altar-size" id="altar-size" hidden>
+    <label for="altar-size-input">Size</label>
+    <input type="range" id="altar-size-input" min="40" max="300" step="1" value="100" aria-describedby="altar-size-value">
+    <span id="altar-size-value">50 cm</span>
+    <button type="button" class="link-button" id="altar-size-reset">Reset</button>
+  </div>
+
   <div class="hud xr-buttons" id="xr-buttons" hidden>
     <button class="pill" id="xr-replace" type="button">Re-place</button>
     <button class="pill" id="xr-exit" type="button">Exit AR</button>

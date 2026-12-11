@@ -48,7 +48,8 @@ export const CONFIG = {
   altar: {
     url: 'assets/altar.glb',              // the base
     floatUrl: 'assets/altar-float.glb',   // the floating piece above it
-    heightM: 0.5,            // how tall an altar is (its memories scale with it)
+    heightM: 0.5,
+    resize: { min: 0.4, max: 3 },          // how small/big people can make an altar (×heightM: 20 cm to 1.5 m)            // how tall an altar is (its memories scale with it)
     tableDropM: 0.6,         // "Place it near me" without AR tracking: set it this far below your eyes (about table height)
     nearbyDistanceM: 1.0,    // ... and this far in front of you when you aren't aiming down at something
     minDistanceM: 0.6,       // at a pinned spot, you're never placed closer than this to its edge
