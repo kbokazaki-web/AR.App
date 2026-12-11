@@ -260,7 +260,7 @@ function addMonument(gltf, floatGltf = null) {
 // Floating piece: hovers above the base, bobbing and slowly turning, and glows: in the monument's
 // top emotion colour once its glow is on (fading between colours on a tie), softly otherwise.
 // ---------------------------------------------------------------------------
-const floating = { pivot: null, rest: null, restBounds: null, materials: [], halo: null, mixer: null, size: 1, colors: [] };
+const floating = { lift: 0, pivot: null, rest: null, restBounds: null, materials: [], halo: null, mixer: null, size: 1, colors: [] };
 
 function addFloatingPiece(gltf, baseBounds) {
   const piece = gltf.scene;
@@ -309,7 +309,7 @@ function addFloatingPiece(gltf, baseBounds) {
   floating.size = Math.max(size.x, size.y, size.z);
   floating.rest = pivot.position.clone();
   floating.restBounds = new THREE.Box3().setFromCenterAndSize(pivot.position.clone(), size.clone().multiplyScalar(1.05));
-  floating.restBounds.max.y += size.y * CONFIG.float.bobRatio;
+  floating.restBounds.max.y += size.y * CONFIG.float.bobRatio + floating.size * CONFIG.float.raiseRatio;
 }
 
 const floatColor = new THREE.Color();
@@ -318,7 +318,10 @@ function animateFloating(t, dt) {
   if (!floating.pivot) return;
   const f = CONFIG.float;
   floating.mixer?.update(dt);
-  floating.pivot.position.y = floating.rest.y + Math.sin((t / f.bobSeconds) * Math.PI * 2) * floating.size * f.bobRatio;
+  // Rises higher once the glow is on (more than 4 memories with an emotion / slider colour), gliding.
+  const liftTarget = floating.colors.length ? floating.size * f.raiseRatio : 0;
+  floating.lift += (liftTarget - floating.lift) * Math.min(1, dt / f.raiseSeconds);
+  floating.pivot.position.y = floating.rest.y + floating.lift + Math.sin((t / f.bobSeconds) * Math.PI * 2) * floating.size * f.bobRatio;
   floating.pivot.rotation.y += dt * f.spinDegPerSec * DEG;
 
   // Colour: the top emotion colour(s), fading between them on a tie; idle colour otherwise.

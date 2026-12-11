@@ -35,6 +35,8 @@ export const CONFIG = {
     bobRatio: 0.08,          // how far it bobs up and down (fraction of its size)
     bobSeconds: 6,           // one full up-and-down
     spinDegPerSec: 8,        // slow turn
+    raiseRatio: 0.6,         // once the glow turns on, it floats this much higher (fraction of its size)
+    raiseSeconds: 2,         // how gently it rises (or sinks back)
     idleColor: '#FFE7B0',    // its glow before the emotion glow turns on
     idleGlowStrength: 0.35,
     glowStrength: 0.9,       // its glow once the emotion glow is on
