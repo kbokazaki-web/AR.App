@@ -35,6 +35,10 @@
     <a class="button primary" href="add.html">Add a memory</a>
     <button class="pill icon-button" id="fullscreen-button" type="button" aria-label="Full screen" title="Full screen">⛶</button>
   </div>
+  <div class="hud xr-buttons" id="xr-buttons" hidden>
+    <button class="pill" id="xr-replace" type="button">Re-place</button>
+    <button class="pill" id="xr-exit" type="button">Exit AR</button>
+  </div>
 
   <!-- Full screen: only the camera view (or the monument in preview). This button brings everything back. -->
   <button class="exit-fullscreen" id="exit-fullscreen" type="button" aria-label="Exit full screen" title="Exit full screen" hidden>✕</button>
@@ -48,6 +52,7 @@
       <p class="small muted">The page will ask for your camera, location and motion sensors. Nothing is recorded or shared.</p>
       <div id="start-status" class="status error" hidden></div>
       <button class="primary block" id="start-button" type="button">Start</button>
+      <p class="small muted" id="start-note" hidden>On this phone the monument sits on the real ground and stays in place while you walk around it. Point your camera at the ground when asked.</p>
       <p></p>
       <button class="block" id="demo-button" type="button">Preview without being there</button>
     </div>

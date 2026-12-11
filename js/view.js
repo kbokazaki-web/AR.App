@@ -1,5 +1,8 @@
 // The AR viewer: shows the monument at its fixed GPS spot through the phone camera.
-// Visitors can only look. Position comes from GPS, direction from the compass.
+// Visitors can only look.
+//  - Android Chrome (WebXR + ARCore): the monument is set on the real floor, found by the phone's
+//    AR tracking, at the spot GPS and the compass point to, and stays put while you walk around.
+//  - Everywhere else (iPhone Safari): camera picture + GPS for position + compass for direction.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -28,6 +31,8 @@ const state = {
   started: false,
   emotionKey: '',
   showAnyway: false,     // show the monument even when GPS says you're probably indoors
+  xr: false,             // floor-anchored AR session running (Android Chrome)
+  statueYaw: 0,          // which way the monument faces, in the north-aligned world
   isTeam: false,         // signed in as an owner or moderator (can preview while unmounted)        // colours last used for the memory objects (to notice team changes)
 };
 
@@ -104,11 +109,17 @@ function placeholderMonument() {
   sculpture.name = 'Placeholder';
   group.add(plinth, sculpture);
   group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  // Scale it to CONFIG.model.placeholderHeightM (about a person's height). The extra wrapper keeps
+  // this size when the model scale from config.js is applied on top.
+  const height = new THREE.Box3().setFromObject(group).getSize(new THREE.Vector3()).y || 1;
+  group.scale.setScalar(CONFIG.model.placeholderHeightM / height);
+  const wrapper = new THREE.Group();
+  wrapper.add(group);
   // Gentle spin so you can see animation works.
   const clip = new THREE.AnimationClip('placeholder-spin', 12, [
     new THREE.NumberKeyframeTrack('Placeholder.rotation[y]', [0, 12], [0, Math.PI * 2]),
   ]);
-  return { scene: group, animations: [clip] };
+  return { scene: wrapper, animations: [clip] };
 }
 
 function gltfLoader() {
@@ -376,7 +387,8 @@ async function refresh() {
     // Which way the monument faces (owner sets this on the owner page): 0 = faces north.
     // glTF models face +Z, and +Z is south in this world, hence the half turn.
     const heading = (statue?.heading_deg || 0) + CONFIG.model.headingOffsetDeg;
-    monument.rotation.y = Math.PI - heading * DEG;
+    state.statueYaw = Math.PI - heading * DEG;
+    monument.rotation.y = state.statueYaw + (state.xr ? xr.alpha : 0);
   } catch (err) {
     console.warn('Refresh failed', err);
   }
@@ -390,7 +402,7 @@ function startGps() {
   if (!navigator.geolocation) { state.gpsError = 'This browser has no location support.'; return; }
   navigator.geolocation.watchPosition(
     (pos) => {
-      state.user = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, time: pos.timestamp || Date.now(), id: ++fixCount };
+      state.user = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, speed: pos.coords.speed, time: pos.timestamp || Date.now(), id: ++fixCount };
       state.gpsError = null;
     },
     (err) => { state.gpsError = err.code === 1 ? 'Location access was blocked. Allow it in your browser settings.' : 'Can’t get your location yet.'; },
@@ -452,7 +464,10 @@ function filterGps() {
   gps.time = fix.time;
   // How far you may have walked since the last reading: walking pace if the phone is moving,
   // almost nothing if it's still, in between if this phone has no motion sensor.
-  const walking = isWalking();
+  // The GPS's own speed (when the phone reports it) also counts: over ~0.6 m/s means walking.
+  const shaking = isWalking();
+  const gpsSpeed = typeof fix.speed === 'number' && fix.speed >= 0 ? fix.speed : null;
+  const walking = gpsSpeed !== null && gpsSpeed > 0.6 ? true : shaking;
   const speed = walking === null ? CONFIG.view.walkSpeedMps * 0.6 : walking ? CONFIG.view.walkSpeedMps : 0.05;
   gps.variance += (speed * dt) ** 2;
   gps.walking = walking;
@@ -536,6 +551,8 @@ function updateGuidance(orientation) {
     return setBanner('Preview', 'Drag to look around; tap an orb to read it. At the real location the monument appears through your camera.');
   }
 
+  if (state.xr) return updateXrGuidance(orientation);
+
   if (!isConfigured()) { monument.visible = false; return setBanner('Setup needed', 'Add your Supabase URL and key in js/config.js.'); }
   if (!s) { monument.visible = false; return setBanner('Finding the monument...'); }
   if (!s.mounted) { monument.visible = false; return setBanner('The monument isn’t on display right now.', 'You can still read and add memories.'); }
@@ -616,6 +633,21 @@ function unlockAudio() {
 $('start-button').addEventListener('click', async () => {
   const status = $('start-status');
   status.hidden = true;
+
+  // Android Chrome: floor-anchored AR. Falls back to the camera view if it can't start.
+  if (xr.supported) {
+    try {
+      unlockAudio();
+      await startXr();
+      startGps();
+      state.started = true;
+      $('start').hidden = true;
+      return;
+    } catch (err) {
+      console.warn('AR session failed; using the camera view instead.', err);
+    }
+  }
+
   try {
     await OrientationCamera.requestPermission();   // iPhone asks here; must be inside the tap
     // iPhone: the motion sensor (used to tell walking from standing still) has its own permission.
@@ -651,6 +683,236 @@ $('demo-button').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Floor-anchored AR (Android Chrome: WebXR with ARCore)
+//
+// 1. Find the floor: the phone's AR tracking looks for a flat horizontal surface below you.
+// 2. Line up north: compare where the compass says the phone points with where AR tracking says
+//    it points, averaged over a moment.
+// 3. Place: put the monument on that floor at the spot GPS says it is (never on top of you).
+// From then on AR tracking keeps it fixed in the room/street while you walk; GPS no longer moves it.
+// "Re-place" repeats step 3 with the latest GPS, compass and floor.
+// ---------------------------------------------------------------------------
+const xr = {
+  supported: false,
+  session: null,
+  hitSource: null,
+  floorSamples: [],
+  sumSin: 0, sumCos: 0, alignSamples: 0,
+  alpha: 0,          // turn from the north-aligned world into the AR world (radians)
+  placed: false,
+  reticle: null,
+  controller: null,
+};
+
+const xrTmp = { m: new THREE.Matrix4(), v: new THREE.Vector3(), q: new THREE.Quaternion(), fwd: new THREE.Vector3() };
+
+function makeReticle() {
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.12, 0.16, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, opacity: 0.9 })
+  );
+  ring.matrixAutoUpdate = false;
+  ring.visible = false;
+  scene.add(ring);
+  return ring;
+}
+
+async function checkXrSupport() {
+  try {
+    xr.supported = Boolean(navigator.xr && await navigator.xr.isSessionSupported('immersive-ar'));
+  } catch { xr.supported = false; }
+  if (xr.supported) $('start-note').hidden = false;
+}
+
+function resetPlacement() {
+  xr.placed = false;
+  xr.floorSamples = [];
+  monument.visible = false;
+}
+
+async function startXr() {
+  const session = await navigator.xr.requestSession('immersive-ar', {
+    requiredFeatures: ['hit-test'],
+    optionalFeatures: ['dom-overlay'],
+    domOverlay: { root: document.body },
+  });
+  renderer.xr.enabled = true;
+  renderer.xr.setReferenceSpaceType('local');
+  await renderer.xr.setSession(session);
+  xr.session = session;
+  const viewerSpace = await session.requestReferenceSpace('viewer');
+  xr.hitSource = await session.requestHitTestSource({ space: viewerSpace });
+  xr.reticle ||= makeReticle();
+  xr.sumSin = 0; xr.sumCos = 0; xr.alignSamples = 0;
+  resetPlacement();
+
+  // Tap an orb to read it (screen taps arrive as XR "select" events).
+  xr.controller = renderer.xr.getController(0);
+  xr.controller.addEventListener('select', () => {
+    xrTmp.m.identity().extractRotation(xr.controller.matrixWorld);
+    raycaster.ray.origin.setFromMatrixPosition(xr.controller.matrixWorld);
+    raycaster.ray.direction.set(0, 0, -1).applyMatrix4(xrTmp.m);
+    const hit = raycaster.intersectObjects(tapTargets, false)[0];
+    if (hit && monument.visible) openMemory(hit.object.userData.memory);
+  });
+  scene.add(xr.controller);
+
+  // The compass keeps running (on a stand-in object) to line AR up with north.
+  orientation.camera = compassProbe;
+  orientation.start();
+
+  state.xr = true;
+  document.body.classList.add('xr');
+  $('xr-buttons').hidden = false;
+
+  session.addEventListener('end', () => {
+    state.xr = false;
+    state.started = false;
+    xr.session = null;
+    xr.hitSource = null;
+    renderer.xr.enabled = false;
+    document.body.classList.remove('xr');
+    $('xr-buttons').hidden = true;
+    if (xr.reticle) xr.reticle.visible = false;
+    monument.position.set(0, 0, 0);
+    monument.rotation.y = state.statueYaw;
+    orientation.camera = camera;
+    $('start').hidden = false;
+  });
+}
+
+// Buttons on the HUD while in AR. Taps on page buttons shouldn't also count as taps in the scene.
+document.addEventListener('beforexrselect', (e) => {
+  if (e.target.closest && e.target.closest('button, a, input, .reader-overlay, .banner')) e.preventDefault();
+});
+$('xr-replace').addEventListener('click', () => resetPlacement());
+$('xr-exit').addEventListener('click', () => xr.session?.end());
+
+const compassProbe = new THREE.Object3D();
+
+/** Called every AR frame: finds the floor, lines up north, and places the monument once ready. */
+function xrFrame(frame) {
+  const refSpace = renderer.xr.getReferenceSpace();
+  const xrCam = renderer.xr.getCamera();
+  xrCam.getWorldPosition(xrTmp.v);
+  const viewerY = xrTmp.v.y;
+
+  // 1. Floor: horizontal surfaces below the phone.
+  const results = xr.hitSource ? frame.getHitTestResults(xr.hitSource) : [];
+  if (results.length) {
+    const pose = results[0].getPose(refSpace);
+    xrTmp.m.fromArray(pose.transform.matrix);
+    const upY = xrTmp.m.elements[5];                       // the surface's "up" (y of its y-axis)
+    const y = pose.transform.position.y;
+    const isFloor = upY > 0.9 && y < viewerY - 0.4;
+    xr.reticle.matrix.copy(xrTmp.m);
+    xr.reticle.visible = !xr.placed && isFloor;
+    if (isFloor && !xr.placed) {
+      xr.floorSamples.push(y);
+      if (xr.floorSamples.length > 40) xr.floorSamples.shift();
+    }
+  } else if (xr.reticle) {
+    xr.reticle.visible = false;
+  }
+
+  // 2. North: compass heading of the phone vs. its heading in AR space.
+  orientation.update();
+  xrCam.getWorldQuaternion(xrTmp.q);
+  xrTmp.fwd.set(0, 0, -1).applyQuaternion(xrTmp.q);
+  if (orientation.isReady() && Math.abs(xrTmp.fwd.y) < 0.6) {
+    const phi = Math.atan2(xrTmp.fwd.x, -xrTmp.fwd.z);
+    const sample = orientation.heading() * DEG - phi;
+    xr.sumSin = xr.sumSin * 0.98 + Math.sin(sample);
+    xr.sumCos = xr.sumCos * 0.98 + Math.cos(sample);
+    xr.alignSamples++;
+  }
+
+  // 3. Place it once we know the floor, north and where you are.
+  if (!xr.placed && xr.floorSamples.length >= 10 && xr.alignSamples >= 30 && gps.variance !== null && state.statue?.mounted) {
+    placeMonument(xrTmp.v);
+  }
+}
+
+function placeMonument(viewerPos) {
+  const sorted = [...xr.floorSamples].sort((a, b) => a - b);
+  const floorY = sorted[Math.floor(sorted.length / 2)];
+  xr.alpha = Math.atan2(xr.sumSin, xr.sumCos);
+
+  // Where the monument is from you, in the north-aligned world (x = east, z = south)...
+  let { east, north } = userOffset();
+  let dx = -east;
+  let dz = north;
+  // ...but never on top of you: if GPS puts you inside it, set it just in front of you instead.
+  const minR = keepOutRadius();
+  const d = Math.hypot(dx, dz);
+  if (d < minR) {
+    const fwd = xrTmp.fwd;                                 // where the phone points, in AR space
+    const len = Math.hypot(fwd.x, fwd.z) || 1;
+    // Turn the AR "forward" back into the north-aligned world, then step minR along it.
+    const ca = Math.cos(-xr.alpha), sa = Math.sin(-xr.alpha);
+    const gx = (fwd.x / len) * ca + (fwd.z / len) * sa;
+    const gz = -(fwd.x / len) * sa + (fwd.z / len) * ca;
+    dx = gx * minR;
+    dz = gz * minR;
+  }
+  // Turn into AR space and put it on the floor.
+  const c = Math.cos(xr.alpha), s = Math.sin(xr.alpha);
+  monument.position.set(viewerPos.x + dx * c + dz * s, floorY, viewerPos.z - dx * s + dz * c);
+  monument.rotation.y = state.statueYaw + xr.alpha;
+  monument.visible = true;
+  xr.placed = true;
+}
+
+function updateXrGuidance() {
+  const s = state.statue;
+  arrow.hidden = true;
+  showAnywayButton(false);
+  if (!s?.mounted) { monument.visible = false; return setBanner('The monument isn’t on display right now.', 'You can still read and add memories.'); }
+
+  if (!xr.placed) {
+    monument.visible = false;
+    if (xr.floorSamples.length < 10) return setBanner('Finding the floor...', 'Point your phone at the ground a few steps ahead and move it slowly.');
+    if (xr.alignSamples < 30) return setBanner('Finding north...', 'Hold your phone upright and look around slowly.');
+    if (gps.variance === null) return setBanner('Finding your location...', state.gpsError || 'Step into the open for a better signal.');
+    return setBanner('Placing the monument...');
+  }
+
+  // How far, and which way, from where you're standing now (AR tracking, not GPS).
+  const cam = renderer.xr.getCamera();
+  cam.getWorldPosition(xrTmp.v);
+  const dx = monument.position.x - xrTmp.v.x;
+  const dz = monument.position.z - xrTmp.v.z;
+  const distance = Math.hypot(dx, dz);
+  cam.getWorldQuaternion(xrTmp.q);
+  xrTmp.fwd.set(0, 0, -1).applyQuaternion(xrTmp.q);
+  const relative = (Math.atan2(dx, -dz) - Math.atan2(xrTmp.fwd.x, -xrTmp.fwd.z)) / DEG;
+  const showArrow = () => { arrow.hidden = false; arrow.style.transform = `rotate(${relative - 90}deg)`; };
+
+  if (distance > CONFIG.view.showWithinM) {
+    monument.visible = false;
+    showArrow();
+    return setBanner(`The monument is ${formatDistance(distance)} away`, s.location_hint || 'Follow the arrow.');
+  }
+
+  // Outdoor monument while you're probably indoors: it would show through the walls.
+  const vague = (state.user?.accuracy || 0) > CONFIG.view.outdoorAccuracyM;
+  if (!s.indoor && vague && !state.showAnyway) {
+    monument.visible = false;
+    showArrow();
+    showAnywayButton(true);
+    return setBanner('Head outside to see the monument', `It's about ${formatDistance(distance)} away. Your location is only accurate to ±${Math.round(state.user.accuracy)} m here, which usually means you're indoors.`);
+  }
+  showAnywayButton(state.showAnyway && vague);
+  monument.visible = true;
+
+  let rel = ((relative % 360) + 540) % 360 - 180;
+  if (Math.abs(rel) > 40) showArrow();
+  const approxNote = (state.user?.accuracy || 0) > CONFIG.view.approxAccuracyM
+    ? `Placed using GPS ±${Math.round(state.user.accuracy)} m. Off? Tap Re-place.` : 'Tap an orb to read it. Walk around: it stays put.';
+  setBanner(`${state.memories.length} memories`, approxNote);
+}
+
+// ---------------------------------------------------------------------------
 // Full screen: hide the title, banner and buttons so only the camera view
 // (or the monument in preview) shows. Also asks the browser for real full
 // screen where it allows it (not on iPhone, where the page just hides its UI).
@@ -682,6 +944,10 @@ renderer.setAnimationLoop(() => {
 
   if (state.demo) {
     orbit?.update();
+  } else if (state.xr) {
+    filterGps();
+    const frame = renderer.xr.getFrame();
+    if (frame) xrFrame(frame);
   } else if (state.started) {
     orientation.update();
     updateCameraPosition();
@@ -692,7 +958,7 @@ renderer.setAnimationLoop(() => {
 
   // Orbs bob gently; tap targets grow with distance so far-away orbs are still easy to hit.
   const t = clock.elapsedTime;
-  const camLocal = monument.worldToLocal(camera.position.clone());
+  const camLocal = monument.worldToLocal((state.xr ? renderer.xr.getCamera() : camera).getWorldPosition(new THREE.Vector3()));
   nodesRoot.children.forEach((node) => {
     node.children[0].position.y = Math.sin(t * 1.5 + node.userData.phase) * 0.03;
     const d = node.position.distanceTo(camLocal);
@@ -723,10 +989,11 @@ if (!navigator.mediaDevices?.getUserMedia) {
   $('start-status').hidden = false;
 }
 // For testing: view.html?debug exposes the camera and GPS filter in the browser console.
-if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius };
+if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius, xr, placeMonument, monument };
 
 loadModels();
 loadSound();
+checkXrSupport();
 if (isConfigured()) myRole().then((role) => { state.isTeam = Boolean(role); }).catch(() => {});
 refresh();
 setInterval(refresh, CONFIG.view.refreshSeconds * 1000);

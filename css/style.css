@@ -168,3 +168,10 @@ body.fullscreen .hud, body.fullscreen .arrow { display: none !important; }
 .show-anyway { position: fixed; z-index: 11; left: 50%; transform: translateX(-50%); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px); }
 .show-anyway[hidden] { display: none; }
 body.fullscreen .show-anyway { display: none !important; }
+
+/* Floor-anchored AR (Android Chrome) */
+.xr-buttons { top: auto; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 62px); display: flex; gap: 8px; justify-content: center; }
+.xr-buttons[hidden] { display: none; }
+body.xr { background: transparent !important; }
+body.xr #camera-feed, body.xr #scene { visibility: hidden; }
+body.fullscreen .xr-buttons { display: none !important; }

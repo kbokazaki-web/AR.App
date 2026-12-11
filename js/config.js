@@ -16,6 +16,7 @@ export const CONFIG = {
     // If the monument faces the wrong way after you set its direction on the owner page, adjust this once.
     headingOffsetDeg: 0,
     scale: 1,
+    placeholderHeightM: 1.83,   // height of the stand-in sculpture shown until a monument is uploaded (about 6 ft)
   },
 
   // Ambient sound exported from Unreal (.mp3 or .m4a). Leave url empty for no sound.
@@ -40,7 +41,7 @@ export const CONFIG = {
     walkSpeedMps: 1.5,       // how fast people are assumed to walk (used to smooth GPS readings)
     walkingShakeMps2: 0.6,   // phone shake that counts as walking (below it you're treated as standing still)
     ignoreAccuracyM: 40,     // readings vaguer than this are ignored once a better one has been seen
-    minDistanceM: 1.5,       // you're never placed closer than this to the monument's edge
+    minDistanceM: 1.8,       // you're never placed closer than this to the monument's edge
     // Outdoor monuments are hidden (with an arrow pointing the way) when GPS is vaguer than this,
     // because that usually means you're indoors and it would show through walls.
     outdoorAccuracyM: 25,
