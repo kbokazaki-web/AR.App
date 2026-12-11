@@ -309,7 +309,7 @@ function addFloatingPiece(gltf, baseBounds) {
   floating.size = Math.max(size.x, size.y, size.z);
   floating.rest = pivot.position.clone();
   floating.restBounds = new THREE.Box3().setFromCenterAndSize(pivot.position.clone(), size.clone().multiplyScalar(1.05));
-  floating.restBounds.max.y += size.y * CONFIG.float.bobRatio + floating.size * CONFIG.float.raiseRatio;
+  floating.restBounds.max.y += size.y * CONFIG.float.bobRatio;   // sized without the rise: it rises above
 }
 
 const floatColor = new THREE.Color();
