@@ -20,6 +20,7 @@
 
   <div class="hud hud-top">
     <p class="brand hud-brand"><a href="index.html">Memory Space</a></p>
+    <p class="account-status hud-status" id="account-status" hidden></p>
     <div class="banner" id="banner">
       <strong id="banner-title">Getting ready...</strong>
       <span class="small muted" id="banner-text"></span>
@@ -40,6 +41,7 @@
   <div class="start" id="start">
     <div class="page">
       <p class="brand"><a href="index.html">Memory Space</a></p>
+      <p class="account-status" id="account-status-start" hidden></p>
       <h1>See the monument</h1>
       <p class="muted">Go to the monument's location outdoors, then tap Start. Hold your phone upright and look around. Tap any glowing orb to read a memory.</p>
       <p class="small muted">The page will ask for your camera, location and motion sensors. Nothing is recorded or shared.</p>
@@ -51,5 +53,6 @@
   </div>
 
   <script type="module" src="js/view.js"></script>
+  <script type="module" src="js/account-status.js"></script>
 </body>
 </html>
