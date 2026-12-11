@@ -54,19 +54,23 @@ export const CONFIG = {
     // to colour only that part; otherwise the whole object is tinted.
     objectUrl: 'assets/memory.glb',
     objectSizeM: 0.3,        // the memory object's largest side, in metres
-    nodeRadiusM: 0.12,       // size of each memory orb (when there's no memory object)
+    nodeRadiusM: 0.14,       // size of each memory's glowing core (when there's no memory object)
     // Where memories go: spread evenly around the monument in height bands (layers), each new
     // memory in the next layer and the biggest gap. More layers on taller monuments.
     lowestM: 0.5,            // height of the lowest layer
     layerSpacingM: 0.8,      // roughly one layer per this much monument height
     maxLayers: 6,
-    // They drift very slowly around the monument, neighbouring layers in opposite directions, while
-    // rising and sinking. Memories on Memory_0.. sockets in the model stay put.
-    orbit: {
+    // Firefly movement: every memory wanders slowly on its own meandering path around its own
+    // spot and glows brighter and dimmer. Memories on Memory_0.. sockets in the model stay put.
+    firefly: {
       enabled: true,
-      speedDegPerSec: [1, 1.6],     // turning speed of the lowest and highest layer: a lap takes about 4 to 6 minutes
-      verticalRangeM: 0.15,         // how far up and down each one drifts (less than the gap between layers)
-      verticalPeriodSec: [45, 110], // seconds for one full rise and fall
+      speed: 0.45,            // how lively the drifting is: 0.45 = very slow (about 4 cm a second); 1 = about twice as fast
+      wanderDeg: 35,          // how far each one strays sideways around the monument (capped so they keep their distance)
+      wanderRadiusM: 0.3,     // ... in and out from the monument
+      wanderHeightM: 0.35,    // ... up and down
+      glowSizeM: 0.8,         // size of the soft glow around each memory
+      pulseSeconds: [3, 7],   // how long one slow brighten-and-dim takes (each memory differs)
+      minGlow: 0.35,          // dimmest point of the pulse (never fully dark, so they stay tappable)
     },
     // Colours for memories with no emotion picked. (Emotion colours are set on the team page.)
     colors: { typed: '#ffd36b', document: '#c8a7ff', photo: '#7fd1ff' },

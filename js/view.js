@@ -299,41 +299,80 @@ function seededRandom(seed) {
   };
 }
 
-function orbitFor(memory, layout) {
-  const o = CONFIG.memories.orbit;
+// Firefly movement: each memory wanders on its own slow, meandering path around its own spot
+// (a mix of a few very slow waves on every axis, different for every memory), and slowly glows
+// brighter and dimmer. The spots stay spread evenly, so they don't bunch up, and nothing moves in
+// unison. The pattern comes from the memory's id, so it's the same for everyone.
+function fireflyFor(memory, layout, spacing) {
+  const f = CONFIG.memories.firefly;
   const rnd = seededRandom(Number(memory.id) || 1);
-  const between = ([a, b]) => a + (b - a) * rnd();
+  const waves = () => [0, 1, 2].map(() => ({
+    freq: (0.012 + rnd() * 0.035) * f.speed * Math.PI * 2,   // one cycle every ~20-80 s at speed 1
+    phase: rnd() * Math.PI * 2,
+    weight: 0.5 + rnd(),
+  }));
   const size = modelBounds.getSize(new THREE.Vector3());
-  const [slow, fast] = o.speedDegPerSec;
-  const { layers, layer } = layout;
+  // Wander sideways at most about a fifth of the gap to the neighbours, so they keep their distance.
+  const maxAngle = Math.min(f.wanderDeg * DEG, spacing * 0.22);
   return {
-    enabled: o.enabled,
-    radius: layout.radius,
-    angle: layout.angle,
-    direction: layer % 2 === 0 ? 1 : -1,                         // clockwise / anticlockwise by layer
-    speed: (layers === 1 ? slow : slow + (fast - slow) * (layer / (layers - 1))) * DEG,
-    // Keep the whole rise-and-fall above the ground and within the monument's height.
-    baseY: THREE.MathUtils.clamp(layout.height, 0.3 + o.verticalRangeM, Math.max(size.y + 0.3 - o.verticalRangeM, 0.3 + o.verticalRangeM)),
-    rangeY: o.verticalRangeM,
-    periodY: between(o.verticalPeriodSec),
-    phaseY: rnd() * Math.PI * 2,
+    home: { angle: layout.angle, radius: layout.radius, y: layout.height },
+    angle: waves(), radius: waves(), y: waves(),
+    maxAngle,
+    rangeR: f.wanderRadiusM,
+    rangeY: f.wanderHeightM,
+    minY: 0.3,
+    maxY: Math.max(size.y + 0.4, layout.height),
+    pulse: { period: f.pulseSeconds[0] + rnd() * (f.pulseSeconds[1] - f.pulseSeconds[0]), phase: rnd() * Math.PI * 2 },
   };
 }
 
-function orbitPosition(o, t, target) {
-  const a = o.angle + o.direction * o.speed * t;
-  const y = o.baseY + Math.sin((t / o.periodY) * Math.PI * 2 + o.phaseY) * o.rangeY;
-  return target.set(Math.cos(a) * o.radius, y, Math.sin(a) * o.radius);
+/** Smooth wandering value between about -1 and 1. */
+function wander(ws, t) {
+  let sum = 0, total = 0;
+  for (const w of ws) { sum += Math.sin(t * w.freq + w.phase) * w.weight; total += w.weight; }
+  return sum / total * 1.6;
+}
+
+function fireflyPosition(o, t, target) {
+  const a = o.home.angle + THREE.MathUtils.clamp(wander(o.angle, t), -1, 1) * o.maxAngle;
+  const r = Math.max(0.3, o.home.radius + wander(o.radius, t) * o.rangeR);
+  const y = THREE.MathUtils.clamp(o.home.y + wander(o.y, t) * o.rangeY, o.minY, o.maxY);
+  return target.set(Math.cos(a) * r, y, Math.sin(a) * r);
+}
+
+/** 0..1 glow, never fully dark (so memories stay visible and tappable). */
+function fireflyGlow(o, t) {
+  const f = CONFIG.memories.firefly;
+  const s = 0.5 + 0.5 * Math.sin((t / o.pulse.period) * Math.PI * 2 + o.pulse.phase);
+  return f.minGlow + (1 - f.minGlow) * s * s;
+}
+
+let glowTex = null;
+function glowTexture() {
+  if (glowTex) return glowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.18, 'rgba(255,255,255,0.75)');
+  grad.addColorStop(0.45, 'rgba(255,255,255,0.22)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  glowTex = new THREE.CanvasTexture(c);
+  glowTex.colorSpace = THREE.SRGBColorSpace;
+  return glowTex;
 }
 
 const GLIDE_SECONDS = 4;
 const glideTmp = new THREE.Vector3();
 function moveMemories(t) {
   for (const node of nodesRoot.children) {
-    const o = node.userData.orbit;
+    const o = node.userData.firefly;
     if (!o) continue;                                            // on a socket: stays put
-    if (o.enabled) orbitPosition(o, t, glideTmp);
-    else glideTmp.copy(node.userData.home);
+    if (CONFIG.memories.firefly.enabled) fireflyPosition(o, t, glideTmp);
+    else glideTmp.set(Math.cos(o.home.angle) * o.home.radius, o.home.y, Math.sin(o.home.angle) * o.home.radius);
     const g = node.userData.glideFrom;
     if (g) {
       if (node.userData.glideStart == null) node.userData.glideStart = t;
@@ -366,9 +405,9 @@ function rebuildMemoryNodes({ glide = true } = {}) {
       monument.worldToLocal(node.position);
     } else {
       const layout = memoryLayout(index - sockets.length, free.length);
-      node.userData.orbit = orbitFor(memory, layout);
-      node.userData.home = new THREE.Vector3(Math.cos(layout.angle) * layout.radius, layout.height, Math.sin(layout.angle) * layout.radius);
-      orbitPosition(node.userData.orbit, clock.elapsedTime, node.position);
+      const sharing = Math.ceil((free.length - layout.layer) / layout.layers);   // memories in this layer
+      node.userData.firefly = fireflyFor(memory, layout, (Math.PI * 2) / Math.max(1, sharing));
+      fireflyPosition(node.userData.firefly, clock.elapsedTime, node.position);
       const before = previous.get(memory.id);
       if (glide && before && before.distanceTo(node.position) > 0.05) node.userData.glideFrom = before;
     }
@@ -378,7 +417,8 @@ function rebuildMemoryNodes({ glide = true } = {}) {
     if (memoryTemplate) {
       visual = memoryObject(hex);
     } else {
-      visual = new THREE.Mesh(nodeGeometry, nodeMaterial(hex));
+      // Its own material, so each firefly can glow on its own rhythm.
+      visual = new THREE.Mesh(nodeGeometry, nodeMaterial(hex).clone());
       visual.scale.setScalar(CONFIG.memories.nodeRadiusM);
     }
     node.add(visual);
@@ -387,6 +427,15 @@ function rebuildMemoryNodes({ glide = true } = {}) {
     tap.userData.memory = memory;
     node.add(tap);
     tapTargets.push(tap);
+
+    // Soft glow around it, in its colour.
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTexture(), color: new THREE.Color(hex), blending: THREE.AdditiveBlending,
+      transparent: true, depthWrite: false, opacity: 0.9,
+    }));
+    halo.scale.setScalar(CONFIG.memories.firefly.glowSizeM);
+    halo.renderOrder = 2;
+    node.add(halo);
 
     node.userData.phase = Math.random() * Math.PI * 2;
     nodesRoot.add(node);
@@ -1051,9 +1100,15 @@ renderer.setAnimationLoop(() => {
   moveMemories(t);
   const camLocal = monument.worldToLocal((state.xr ? renderer.xr.getCamera() : camera).getWorldPosition(new THREE.Vector3()));
   nodesRoot.children.forEach((node) => {
-    node.children[0].position.y = Math.sin(t * 1.5 + node.userData.phase) * 0.03;
     const d = node.position.distanceTo(camLocal);
     node.children[1].scale.setScalar(Math.max(0.25, d * 0.03));
+    // Firefly glow: halo and core brighten and dim slowly.
+    const o = node.userData.firefly;
+    const glow = o ? fireflyGlow(o, t) : 1;
+    const halo = node.children[2];
+    if (halo) halo.material.opacity = 0.35 + 0.6 * glow;
+    const core = node.children[0];
+    if (core.isMesh && core.material.emissive) core.material.emissiveIntensity = 0.6 + 1.4 * glow;
   });
 
   guidanceTimer -= dt;
