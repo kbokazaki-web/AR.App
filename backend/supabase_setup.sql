@@ -248,6 +248,13 @@ insert into public.reaction_types (key, emoji, label, sort) values
   ('phew',     '😓', 'Phew',       5)
 on conflict (key) do nothing;
 
+-- Each reaction's colour: a monument whose memories have more than 5 reactions glows (light
+-- pillars) in the colour of its most-used reaction. The team can change these.
+alter table public.reaction_types add column if not exists color text not null default '#FFFFFF' check (color ~ '^#[0-9a-fA-F]{6}$');
+update public.reaction_types r set color = d.color
+  from (values ('love', '#FF4D6D'), ('hug', '#FFB86B'), ('sad', '#5B8DEF'), ('mindblown', '#B57CFF'), ('phew', '#6BD6C0')) as d(key, color)
+ where r.key = d.key and r.color = '#FFFFFF';   -- only fills in colours that were never set
+
 create table if not exists private.memory_reactions (
   memory_id  bigint not null references public.memories (id) on delete cascade,
   reaction   text not null references public.reaction_types (key) on delete cascade on update cascade,
@@ -396,7 +403,7 @@ grant update (color, label, updated_at) on public.scale_colors to authenticated;
 grant select on public.reaction_types to anon, authenticated;
 grant select on public.site_settings to anon, authenticated;
 grant update on public.site_settings to authenticated;
-grant update (emoji, label, updated_at) on public.reaction_types to authenticated;
+grant update (emoji, label, color, updated_at) on public.reaction_types to authenticated;
 
 drop policy if exists "statue: everyone reads"    on public.statue;
 drop policy if exists "statue: owner updates"     on public.statue;

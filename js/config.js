@@ -19,6 +19,18 @@ export const CONFIG = {
     placeholderHeightM: 1.83,   // height of the stand-in sculpture shown until a monument is uploaded (about 6 ft)
   },
 
+  // Monument glow: an aura with rays in the most-picked emotion's colour (once more than 5 memories
+  // have an emotion / slider colour), and light pillars in the most-used reaction's colour (once
+  // its memories have more than 5 reactions). Ties show every tied colour. Colours are set on the team page.
+  glow: {
+    enabled: true,
+    minFeelingMemories: 6,   // "more than 5" memories with an emotion
+    minReactions: 6,         // "more than 5" reactions in all
+    rayCount: 16,
+    pillarCount: 6,
+    strength: 0.55,          // 0 = invisible, 1 = very bright
+  },
+
   // Discussions' mini altars (small, table-top). Owners can upload an altar model on the team page;
   // otherwise this file, otherwise a stand-in pedestal with a glowing crystal.
   altar: {

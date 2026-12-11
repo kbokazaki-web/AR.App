@@ -427,12 +427,19 @@ export async function setScaleColor(level, { color, label }) {
 let reactionList = [];
 export async function fetchReactionTypes({ fresh = false } = {}) {
   if (reactionList.length && !fresh) return reactionList;
-  const { data, error } = await supabase.from('reaction_types').select('key, emoji, label, sort').order('sort');
+  const { data, error } = await supabase.from('reaction_types').select('key, emoji, label, color, sort').order('sort');
   if (error) throw error;
   reactionList = data ?? [];
   return reactionList;
 }
 export function reactionTypes() { return reactionList; }
+
+export async function setReactionColor(key, color) {
+  const { data, error } = await supabase.from('reaction_types').update({ color, updated_at: new Date().toISOString() }).eq('key', key).select();
+  if (error) throw error;
+  if (!data?.length) throw new Error('Only the team can change reactions.');
+  reactionList = reactionList.map((r) => (r.key === key ? { ...r, color } : r));
+}
 
 export async function setReactionEmoji(key, emoji) {
   const { data, error } = await supabase.from('reaction_types').update({ emoji, updated_at: new Date().toISOString() }).eq('key', key).select();

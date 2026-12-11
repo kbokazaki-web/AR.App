@@ -31,6 +31,10 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
   8 colours. The team can upload an altar model (Unreal models > Mini altar).
 - **Reactions**: 5 emoji (❤️ 🫂 😢 🤯 😓 by default; the team can change them) on every memory, one of
   each per person (per account, or per device without one). Counts are kept with each memory.
+- **Glow**: once more than 5 of a monument's memories have an emotion (or slider colour, for an altar), it
+  gets an aura and rays in the most-picked colour; once its memories have more than 5 reactions, light
+  pillars rise from it in the most-used reaction's colour (reaction colours are set on the team page).
+  Ties show every tied colour. Settings: `glow` in config.js.
 - **Site settings** (team page, owners and moderators): switches for photo / discussion / all-memory
   approval, showing the main monument, and what visitors can do (add memories, start discussions, pin
   them, open altars nearby, photos, documents, reactions, creating accounts). The database enforces them.

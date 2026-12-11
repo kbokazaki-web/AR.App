@@ -13,7 +13,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { CONFIG } from './config.js';
 import {
   fetchStatue, fetchMemories, isConfigured, reportMemory, fetchEmotions, emotionInfo, fetchSiteAssets, myRole,
-  fetchSettings, fetchDiscussion, fetchScaleColors, scaleInfo,
+  fetchSettings, fetchDiscussion, fetchScaleColors, scaleInfo, fetchReactionTypes, reactionTypes,
 } from './backend.js';
 import { offsetMeters, distanceMeters, bearingDegrees, compassText, formatDistance } from './geo.js';
 import { OrientationCamera } from './orientation.js';
@@ -89,6 +89,8 @@ monument.add(shadowCatcher);
 
 const modelRoot = new THREE.Group();
 monument.add(modelRoot);
+const glowRoot = new THREE.Group();     // the monument's glow (see "Monument glow" below)
+monument.add(glowRoot);
 const nodesRoot = new THREE.Group();
 monument.add(nodesRoot);
 
@@ -232,6 +234,7 @@ function addMonument(gltf) {
     gltf.animations.forEach((clip) => mixer.clipAction(clip).play());
   }
   rebuildMemoryNodes({ glide: false });   // first real layout: no glide
+  updateMonumentGlow();
 }
 
 function loadSound() {
@@ -300,6 +303,160 @@ function memoryObject(hex) {
   return copy;
 }
 const tapTargets = [];
+
+// ---------------------------------------------------------------------------
+// Monument glow
+//  - Emotions: once more than 5 of its memories have an emotion (or a slider colour, for an altar),
+//    the monument gets a soft aura and rays radiating out from it in the most-picked colour.
+//  - Reactions: once its memories have more than 5 reactions in all, light pillars rise from its
+//    top in the colour of the most-used reaction (colours are set on the team page).
+//  - A tie shows all the tied colours, alternating between the rays (or pillars).
+// ---------------------------------------------------------------------------
+const glowState = { key: '', rays: null, pillars: null, aura: null };
+
+function gradientTexture(width, height, along) {
+  // Bright at one end fading to nothing at the other, with soft sides.
+  const c = document.createElement('canvas');
+  c.width = width; c.height = height;
+  const g = c.getContext('2d');
+  const img = g.createImageData(width, height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const t = along === 'x' ? x / (width - 1) : 1 - y / (height - 1);          // 0 at the bright end
+      const side = along === 'x' ? (y / (height - 1)) * 2 - 1 : (x / (width - 1)) * 2 - 1;
+      const a = Math.pow(1 - t, 1.6) * Math.exp(-side * side * 4);
+      const i = (y * width + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(a * 255);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+let rayTex = null;
+let pillarTex = null;
+
+function glowMaterial(map, hex, opacity) {
+  return new THREE.MeshBasicMaterial({
+    map, color: new THREE.Color(hex), transparent: true, opacity, blending: THREE.AdditiveBlending,
+    depthWrite: false, side: THREE.DoubleSide,
+  });
+}
+
+/** Two crossed planes, so a ray still shows when seen edge-on. */
+function crossedPlanes(geometry, material) {
+  const g = new THREE.Group();
+  const a = new THREE.Mesh(geometry, material);
+  const b = new THREE.Mesh(geometry, material);
+  b.rotation[geometry.userData.crossAxis] = Math.PI / 2;
+  g.add(a, b);
+  return g;
+}
+
+/** The colour(s) with the highest count, once the total passes the threshold. */
+function topColors(counts, colorOf, threshold) {
+  const entries = Object.entries(counts).filter(([, n]) => n > 0);
+  const total = entries.reduce((sum, [, n]) => sum + n, 0);
+  if (total < threshold || !entries.length) return [];
+  const best = Math.max(...entries.map(([, n]) => n));
+  return entries.filter(([, n]) => n === best).map(([k]) => colorOf(k)).filter(Boolean);
+}
+
+function updateMonumentGlow() {
+  const cfg = CONFIG.glow;
+  // Count feelings (emotions on the main monument, slider steps on an altar) and reactions.
+  const feelings = {};
+  const reactions = {};
+  for (const m of state.memories) {
+    const key = m.scale ? `s${m.scale}` : m.emotion ? `e${m.emotion}` : null;
+    if (key) feelings[key] = (feelings[key] || 0) + 1;
+    for (const [r, n] of Object.entries(m.reactions || {})) reactions[r] = (reactions[r] || 0) + n;
+  }
+  const feelingColor = (k) => (k[0] === 's' ? scaleInfo(Number(k.slice(1)))?.color : emotionInfo(k.slice(1))?.color);
+  const reactionColor = (k) => reactionTypes().find((t) => t.key === k)?.color;
+  const emotionColors = cfg.enabled ? topColors(feelings, feelingColor, cfg.minFeelingMemories) : [];
+  const reactionColors = cfg.enabled ? topColors(reactions, reactionColor, cfg.minReactions) : [];
+
+  const size = modelBounds.getSize(new THREE.Vector3());
+  const key = `${emotionColors.join()}|${reactionColors.join()}|${size.toArray().map((v) => v.toFixed(2)).join()}`;
+  if (key === glowState.key) return;
+  glowState.key = key;
+  glowRoot.clear();
+  glowState.rays = glowState.pillars = glowState.aura = null;
+  const wide = Math.max(size.x, size.z, size.y * 0.6);
+
+  if (emotionColors.length) {
+    // Soft aura behind the monument.
+    const aura = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTexture(), color: new THREE.Color(emotionColors[0]), blending: THREE.AdditiveBlending,
+      transparent: true, depthWrite: false, opacity: cfg.strength * 0.6,
+    }));
+    aura.scale.setScalar(Math.max(size.y, wide) * 1.7);
+    aura.position.y = size.y * 0.5;
+    glowRoot.add(aura);
+    glowState.aura = aura;
+
+    // Rays radiating out from the middle of the monument, alternating the tied colours.
+    rayTex ||= gradientTexture(256, 32, 'x');
+    const length = wide * 1.3;
+    const geo = new THREE.PlaneGeometry(length, wide * 0.14).translate(length / 2, 0, 0);
+    geo.userData.crossAxis = 'x';
+    const rays = new THREE.Group();
+    rays.position.y = size.y * 0.55;
+    for (let i = 0; i < cfg.rayCount; i++) {
+      const ray = crossedPlanes(geo, glowMaterial(rayTex, emotionColors[i % emotionColors.length], cfg.strength));
+      ray.rotation.y = (i / cfg.rayCount) * Math.PI * 2;
+      ray.rotation.z = ((i % 3) - 1) * 0.35;           // some up, some level, some down: a burst
+      ray.userData.phase = i * 1.7;
+      rays.add(ray);
+    }
+    glowRoot.add(rays);
+    glowState.rays = rays;
+  }
+
+  if (reactionColors.length) {
+    // Light pillars rising from the top, alternating the tied colours.
+    pillarTex ||= gradientTexture(32, 256, 'y');
+    const height = Math.max(size.y, 1) * 1.1;
+    const geo = new THREE.PlaneGeometry(wide * 0.16, height).translate(0, height / 2, 0);
+    geo.userData.crossAxis = 'y';
+    const pillars = new THREE.Group();
+    pillars.position.y = size.y * 0.85;
+    const count = Math.max(cfg.pillarCount, reactionColors.length);
+    for (let i = 0; i < count; i++) {
+      const pillar = crossedPlanes(geo, glowMaterial(pillarTex, reactionColors[i % reactionColors.length], cfg.strength));
+      const a = (i / count) * Math.PI * 2;
+      const r = Math.max(size.x, size.z) * 0.18;
+      pillar.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      pillar.rotation.z = Math.cos(a) * 0.12;          // fan out a little
+      pillar.rotation.x = -Math.sin(a) * 0.12;
+      pillar.userData.phase = i * 2.3;
+      pillars.add(pillar);
+    }
+    glowRoot.add(pillars);
+    glowState.pillars = pillars;
+  }
+}
+
+/** Slow turning and gentle shimmer, every frame. */
+function animateGlow(t, dt) {
+  const strength = CONFIG.glow.strength;
+  if (glowState.rays) {
+    glowState.rays.rotation.y += dt * 0.06;
+    for (const ray of glowState.rays.children) {
+      ray.children[0].material.opacity = strength * (0.7 + 0.3 * Math.sin(t * 0.8 + ray.userData.phase));
+    }
+  }
+  if (glowState.pillars) {
+    glowState.pillars.rotation.y -= dt * 0.04;
+    for (const p of glowState.pillars.children) {
+      p.children[0].material.opacity = strength * (0.65 + 0.35 * Math.sin(t * 1.1 + p.userData.phase));
+    }
+  }
+  if (glowState.aura) glowState.aura.material.opacity = strength * (0.5 + 0.15 * Math.sin(t * 0.6));
+}
 
 // ---------------------------------------------------------------------------
 // Where memories go, and how they drift
@@ -587,6 +744,7 @@ async function refresh() {
       fetchEmotions({ fresh: true }).catch(() => []),
       fetchScaleColors({ fresh: true }).catch(() => []),
       fetchSettings({ fresh: true }),
+      fetchReactionTypes({ fresh: true }).catch(() => []),
     ]);
     state.settings = settings;
     if (d) {
@@ -612,6 +770,7 @@ async function refresh() {
     state.emotionKey = emotionKey;
     state.memories = memories;
     if (changed) rebuildMemoryNodes();
+    updateMonumentGlow();   // also picks up new reactions and colour changes
 
     // Which way the monument faces (owner sets this on the owner page): 0 = faces north.
     // glTF models face +Z, and +Z is south in this world, hence the half turn.
@@ -1343,6 +1502,7 @@ renderer.setAnimationLoop(() => {
   // Orbs bob gently; tap targets grow with distance so far-away orbs are still easy to hit.
   const t = clock.elapsedTime;
   moveMemories(t);
+  animateGlow(t, dt);
   const camLocal = monument.worldToLocal((state.xr ? renderer.xr.getCamera() : camera).getWorldPosition(new THREE.Vector3()));
   nodesRoot.children.forEach((node) => {
     const d = node.position.distanceTo(camLocal);
@@ -1380,7 +1540,7 @@ if (!navigator.mediaDevices?.getUserMedia) {
   $('start-status').hidden = false;
 }
 // For testing: view.html?debug exposes the camera and GPS filter in the browser console.
-if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius, xr, placeMonument, monument, nodesRoot, moveMemories, raycaster, tapTargets, THREE };
+if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius, xr, placeMonument, monument, nodesRoot, moveMemories, raycaster, tapTargets, THREE, glowState, updateMonumentGlow };
 
 loadModels();
 loadSound();
