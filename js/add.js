@@ -237,6 +237,11 @@ $('submit').addEventListener('click', async () => {
   if (!$('consent').checked) { showStatus('Please tick the box to confirm your memory will be public.', 'error'); return; }
 
   if (!discussionOpen) { showStatus('This discussion isn’t open right now.', 'error'); return; }
+  if (discussionId && chosenScale === null) {
+    showStatus('Move the slider to show how you feel about it.', 'error');
+    $('scale-section').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
   const button = $('submit');
   button.disabled = true;
   button.textContent = photoBlob ? 'Uploading your photo...' : 'Adding...';

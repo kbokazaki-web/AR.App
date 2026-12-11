@@ -569,7 +569,8 @@ begin
       raise exception 'That discussion isn’t open right now.';
     end if;
     p_emotion := null;                                   -- discussions use the slider instead
-    if p_scale is not null and p_scale not between 1 and 8 then raise exception 'Pick a point on the slider.'; end if;
+    -- The slider is required: it's the feeling that colours the altar's glow.
+    if p_scale is null or p_scale not between 1 and 8 then raise exception 'NEEDS_SCALE: Move the slider to show how you feel about it.'; end if;
   else
     p_scale := null;                                     -- the main monument uses emotions
     -- Which monument: the one asked for, or the first one.

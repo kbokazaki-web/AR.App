@@ -30,7 +30,7 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
   it can optionally be pinned to where they're standing. Anyone can open any discussion on a table or
   the floor near them: on Android (AR) you tap to set it down on a detected surface and it stays put;
   on other phones it's placed in front of you at about table height. Tapping the altar shows the topic.
-  Memories in a discussion use an 8-step slider (1 very positive ... 8 very negative); the team sets the
+  Memories in a discussion must pick a step on an 8-step slider (1 very positive ... 8 very negative); the team sets the
   8 colours. The team can upload an altar base and floating piece (Unreal models).
   When an altar is shown through the camera, people can resize it to fit their table or space (Size
   slider, or pinch; 20 cm to 1.5 m, remembered on their phone). The team can turn this off.

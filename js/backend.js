@@ -517,7 +517,7 @@ export async function myReactions(memoryIds) {
 
 export function friendlyError(err) {
   const msg = (err && (err.message || err.error_description)) || String(err);
-  const coded = msg.match(/^(BLOCKED|RATE|TOO_LONG|CLOSED):\s*(.*)$/);
+  const coded = msg.match(/^(BLOCKED|RATE|TOO_LONG|CLOSED|NEEDS_SCALE):\s*(.*)$/);
   if (coded) return coded[2];
   if (/Failed to fetch|NetworkError|network/i.test(msg)) return 'No connection. Check your internet and try again.';
   if (/exceeded the maximum allowed size|Payload too large|413/i.test(msg)) return 'That file is too big (the limit is 50 MB). Reduce polygons or texture sizes in Unreal and export again.';
