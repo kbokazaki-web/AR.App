@@ -23,6 +23,8 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 
 ## Discussions, reactions and site settings
 
+- **Sharing**: every QR code (viewer's Share button, discussion share card, team page) has Share (the
+  phone's share sheet, with the QR picture), Save QR (a labelled PNG, good for printing), Copy link and Copy QR.
 - **Moderation**: the team can **Delete** (gone for good, no strike), or **Reject** (hidden + a strike for the
   poster). Rejected memories and discussions are kept in "Blocked and rejected" on the team page, where they
   can be restored (the strike is taken back) or deleted forever; addresses with strikes can be reinstated.

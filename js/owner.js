@@ -4,6 +4,7 @@ import { supabase, emotionInfo, scaleInfo, fetchMonuments, createMonument, delet
   fetchSettings, saveSetting, fetchScaleColors, setScaleColor, fetchReactionTypes, setReactionEmoji,
   approveDiscussion, rejectDiscussion, restoreDiscussion, deleteDiscussion, discussionLinks } from './backend.js';
 import { compassText, moveByMeters } from './geo.js';
+import { renderQrs } from './share.js';
 import { openReader, closeReader, formatDate, el, emotionTag, feelingTag } from './reader.js';
 
 const $ = (id) => document.getElementById(id);
@@ -127,14 +128,6 @@ async function saveStatue(changes, successText) {
 // Several monuments: pick which one to edit, create, rename, delete, links/QR codes
 // ---------------------------------------------------------------------------
 let monuments = [];
-let qrLib = null;
-async function qrDataUrl(text) {
-  try {
-    qrLib ||= (await import('https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm')).default;
-    return await qrLib.toDataURL(text, { margin: 1, width: 240, color: { dark: '#111111', light: '#ffffff' } });
-  } catch { return ''; }
-}
-
 function renderMonumentPicker() {
   const pick = $('monument-pick');
   pick.replaceChildren(...monuments.map((m) => new Option(`${m.title}${m.mounted ? '' : ' (not mounted)'}`, String(m.id))));
@@ -155,11 +148,10 @@ async function selectMonument(id) {
   if (map && statue.latitude != null) { marker.setLatLng([statue.latitude, statue.longitude]); map.setView([statue.latitude, statue.longitude], 19); }
   updateFacing();
   const links = monumentLinks(statue.id);
-  $('m-link-view').href = links.view;
-  $('m-link-add').href = links.add;
-  const [v, a] = await Promise.all([qrDataUrl(links.view), qrDataUrl(links.add)]);
-  $('m-qr-view').src = v;
-  $('m-qr-add').src = a;
+  renderQrs($('m-share'), [
+    { url: links.view, label: 'See this monument', title: statue.title },
+    { url: links.add, label: 'Add a memory', title: statue.title },
+  ]);
 }
 
 $('monument-pick').addEventListener('change', (e) => { $('save-status').hidden = true; selectMonument(Number(e.target.value)); });

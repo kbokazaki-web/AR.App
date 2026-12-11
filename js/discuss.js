@@ -4,6 +4,7 @@ import {
   reportDiscussion, discussionLinks,
 } from './backend.js';
 import { el } from './reader.js';
+import { renderQrs } from './share.js';
 
 const $ = (id) => document.getElementById(id);
 const REPORTED_KEY = 'memoryspace.reportedDiscussions';
@@ -19,29 +20,15 @@ function status(id, text, kind = '') {
 // ---------------------------------------------------------------------------
 // Sharing: link + QR codes
 // ---------------------------------------------------------------------------
-let qrLib = null;
-async function qrDataUrl(text) {
-  try {
-    qrLib ||= (await import('https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm')).default;
-    return await qrLib.toDataURL(text, { margin: 1, width: 240, color: { dark: '#111111', light: '#ffffff' } });
-  } catch {
-    return '';
-  }
-}
-
 async function showShare(d, intro) {
   const links = discussionLinks(d.id);
   $('share-title').textContent = d.title;
   $('share-text').textContent = intro;
   $('share-open').href = `view.html?d=${d.id}`;
-  $('share-copy').textContent = 'Copy link';
-  $('share-copy').onclick = async () => {
-    try { await navigator.clipboard.writeText(links.view); $('share-copy').textContent = 'Copied'; }
-    catch { prompt('Copy this link:', links.view); }
-  };
-  const [viewQr, addQr] = await Promise.all([qrDataUrl(links.view), qrDataUrl(links.add)]);
-  $('qr-view').src = viewQr; $('qr-view').hidden = !viewQr;
-  $('qr-add').src = addQr; $('qr-add').hidden = !addQr;
+  renderQrs($('share-qrs'), [
+    { url: links.view, label: 'Open the altar', title: d.title },
+    { url: links.add, label: 'Add a memory', title: d.title },
+  ]);
   $('share-card').hidden = false;
   $('share-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }

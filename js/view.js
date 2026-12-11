@@ -16,6 +16,7 @@ import {
   fetchSettings, fetchDiscussion, fetchScaleColors, scaleInfo,
 } from './backend.js';
 import { offsetMeters, distanceMeters, bearingDegrees, compassText, formatDistance } from './geo.js';
+import { openShareSheet } from './share.js';
 import { OrientationCamera } from './orientation.js';
 import { openReader, closeReader, formatDate, feelingTag, openInfo } from './reader.js';
 
@@ -887,6 +888,37 @@ async function refresh() {
 }
 
 // ---------------------------------------------------------------------------
+// Share: QR codes and links for this monument or discussion
+// ---------------------------------------------------------------------------
+function openShare() {
+  const here = (q) => new URL(q, location.href).href;
+  if (state.discussionId) {
+    const d = state.discussion;
+    openShareSheet({
+      title: d?.title || 'Discussion',
+      intro: 'Anyone can open this altar from the QR code or link: at its spot if it’s pinned, or on a table near them.',
+      items: [
+        { url: here(`view.html?d=${state.discussionId}`), label: 'Open the altar' },
+        { url: here(`add.html?d=${state.discussionId}`), label: 'Add a memory' },
+      ],
+    });
+    return;
+  }
+  const id = state.statue?.id;
+  const m = id ? `?m=${id}` : '';
+  openShareSheet({
+    title: state.statue?.title || 'Memory Space',
+    intro: 'Print the QR codes at the monument, or send the links.',
+    items: [
+      { url: here(`view.html${m}`), label: 'See the monument' },
+      { url: here(`add.html${m}`), label: 'Add a memory' },
+    ],
+  });
+}
+$('share-button').addEventListener('click', openShare);
+$('start-share').addEventListener('click', openShare);
+
+// ---------------------------------------------------------------------------
 // Several main monuments: which one this page shows
 // ---------------------------------------------------------------------------
 /** Picks the monument for this page (and keeps it): ?m=, else the nearest mounted one, else the first. */
@@ -1635,6 +1667,8 @@ function showDiscussionStart() {
   $('hud-add').hidden = !d || settings.allow_discussion_memories === false;
   if ($('start').hidden) return;
   $('start-heading').textContent = d ? 'Mini altar' : 'Discussion not available';
+  $('start-share').textContent = 'Share this discussion';
+  $('start-share').hidden = !d;
   $('start-discussion').hidden = !d;
   $('start-links').hidden = false;
   if (!d) {

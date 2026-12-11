@@ -243,3 +243,11 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 .monument-choice { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; margin: 6px 0; border-radius: 12px;
   border: 1px solid rgba(255,255,255,.14); color: inherit; text-decoration: none; }
 .monument-choice.current { border-color: var(--accent); background: rgba(255,255,255,.05); }
+
+/* Share: QR codes with Share / Save / Copy buttons */
+.qr-block { margin: 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.qr-block img { width: 100%; max-width: 200px; border-radius: 10px; background: #fff; }
+.qr-buttons { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.qr-buttons > * { flex: 1 1 auto; min-width: 0; padding: 6px 10px; font-size: .82rem; }
+.qr-buttons > [hidden] { display: none; }
+@media (max-width: 420px) { .share-grid { grid-template-columns: 1fr; } }
