@@ -1,8 +1,8 @@
 // Team page. Owners: mount / move / unmount the monument, moderate, manage the team.
 // Moderators: moderate only. Signed-in accounts that aren't on the team can join with an invite code.
-import { supabase, emotionInfo, scaleInfo, fetchMonuments, createMonument, deleteMonument, monumentLinks, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset,
+import { supabase, emotionInfo, scaleInfo, fetchMonuments, createMonument, deleteMonument, monumentLinks, isConfigured, friendlyError, approveMemory, rejectMemory, restoreMemory, deleteMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset,
   fetchSettings, saveSetting, fetchScaleColors, setScaleColor, fetchReactionTypes, setReactionEmoji,
-  approveDiscussion, rejectDiscussion, discussionLinks } from './backend.js';
+  approveDiscussion, rejectDiscussion, restoreDiscussion, deleteDiscussion, discussionLinks } from './backend.js';
 import { compassText, moveByMeters } from './geo.js';
 import { openReader, closeReader, formatDate, el, emotionTag, feelingTag } from './reader.js';
 
@@ -259,10 +259,29 @@ function approveButton(memory) {
 
 function rejectButton(memory) {
   const b = el('button', 'danger', 'Reject');
+  b.title = 'Hide it and give the poster a strike. You can restore it from "Blocked and rejected".';
   b.addEventListener('click', () => {
-    if (!confirm(`Delete “${memory.title || 'this memory'}” permanently and add a strike to the address that posted it?`)) return;
+    if (!confirm(`Reject “${memory.title || 'this memory'}”? It's hidden and the address that posted it gets a strike. You can restore it later from "Blocked and rejected".`)) return;
     act(b, async () => { await rejectMemory(memory); closeReader(); });
   });
+  return b;
+}
+
+/** Remove without punishing anyone (e.g. a duplicate, or the poster asked). */
+function deleteButton(memory, label = 'Delete') {
+  const b = el('button', null, label);
+  b.title = 'Delete it for good, with no strike.';
+  b.addEventListener('click', () => {
+    if (!confirm(`Delete “${memory.title || 'this memory'}” for good? No strike is given. This can't be undone.`)) return;
+    act(b, async () => { await deleteMemory(memory); closeReader(); });
+  });
+  return b;
+}
+
+function restoreButton(onClick) {
+  const b = el('button', 'primary', 'Restore');
+  b.title = 'Put it back and take back the strike.';
+  b.addEventListener('click', () => act(b, onClick));
   return b;
 }
 
@@ -286,6 +305,10 @@ function memoryRow(memory, pending) {
   if (reacted) metaBits.push(reactionSummary(memory.reactions));
   if (pending && memory.review_reason) metaBits.push(describeReasons(memory.review_reason));
   if (!pending && memory.report_count) metaBits.push(`⚑ ${memory.report_count}`);
+  if (memory.status === 'rejected') {
+    if (!memory.discussion_id) metaBits.unshift(`on “${monuments.find((x) => x.id === memory.monument_id)?.title || 'the monument'}”`);
+    metaBits.push(`rejected ${formatDate(memory.rejected_at)}${memory.struck ? ' (gave a strike)' : ''}`);
+  }
   info.appendChild(el('p', 'small muted', metaBits.join(' · ')));
   row.appendChild(info);
 
@@ -295,14 +318,21 @@ function memoryRow(memory, pending) {
     extra: (panel) => {
       const buttons = el('div', 'row');
       buttons.style.marginTop = '14px';
-      if (pending) buttons.appendChild(approveButton(memory));
-      buttons.appendChild(rejectButton(memory));
+      if (memory.status === 'rejected') buttons.append(restoreButton(async () => { await restoreMemory(memory.id); closeReader(); }), deleteButton(memory, 'Delete forever'));
+      else {
+        if (pending) buttons.appendChild(approveButton(memory));
+        buttons.append(deleteButton(memory), rejectButton(memory));
+      }
       panel.appendChild(buttons);
     },
   }));
   row.appendChild(read);
+  if (memory.status === 'rejected') {
+    row.append(restoreButton(() => restoreMemory(memory.id)), deleteButton(memory, 'Delete forever'));
+    return row;
+  }
   if (pending) row.appendChild(approveButton(memory));
-  row.appendChild(rejectButton(memory));
+  row.append(deleteButton(memory), rejectButton(memory));
   return row;
 }
 
@@ -449,6 +479,24 @@ async function loadModeration() {
   }
   moderationLoaded = true;
 
+  // Blocked and rejected
+  const rejectedMem = memories.filter((m) => m.status === 'rejected')
+    .sort((a, b) => (b.rejected_at || '').localeCompare(a.rejected_at || ''));
+  const rejectedDisc = discussions.filter((d) => d.status === 'rejected')
+    .sort((a, b) => (b.rejected_at || '').localeCompare(a.rejected_at || ''));
+  const rmBox = $('rejected-memories');
+  rmBox.replaceChildren();
+  if (!rejectedMem.length) rmBox.appendChild(el('p', 'small muted', 'Nothing rejected.'));
+  rejectedMem.forEach((m) => rmBox.appendChild(memoryRow(m, false)));
+  const rdBox = $('rejected-discussions');
+  rdBox.replaceChildren();
+  if (!rejectedDisc.length) rdBox.appendChild(el('p', 'small muted', 'Nothing rejected.'));
+  rejectedDisc.forEach((d) => rdBox.appendChild(discussionRow(d, (byDiscussion[d.id] || []).length)));
+  $('rejected-memories-total').textContent = String(rejectedMem.length);
+  $('rejected-discussions-total').textContent = String(rejectedDisc.length);
+  $('rejected-count').textContent = String(rejectedMem.length + rejectedDisc.length);
+  $('rejected-count').hidden = !(rejectedMem.length + rejectedDisc.length);
+
   const total = mainPending.length + discPending;
   $('pending-count').textContent = String(total);
   document.title = total ? `(${total}) Owner · Memory Space` : 'Owner · Memory Space';
@@ -462,6 +510,8 @@ async function loadAddresses() {
   list.replaceChildren();
   const { data, error } = await supabase.from('poster_addresses').select('*').gt('strikes', 0).order('last_strike_at', { ascending: false });
   if (error) { list.textContent = friendlyError(error); return; }
+  const blocked = data.filter((a) => a.strikes >= 4).length;
+  $('addresses-total').textContent = `${data.length}${blocked ? ` · ${blocked} blocked` : ''}`;
   if (!data.length) { list.appendChild(el('p', 'small muted', 'No strikes.')); return; }
 
   data.forEach((a) => {
@@ -470,7 +520,8 @@ async function loadAddresses() {
     info.appendChild(el('p', null, `Address #${a.ip_hash.slice(0, 8)}`));
     const level = a.strikes >= 4 ? 'blocked from posting' : a.strikes >= 2 ? 'posts wait for review' : 'warning';
     info.appendChild(el('p', 'small muted', `${a.strikes} strike${a.strikes === 1 ? '' : 's'} · ${level} · last ${formatDate(a.last_strike_at)}`));
-    const forgive = el('button', null, 'Forgive');
+    const forgive = el('button', 'primary', a.strikes >= 4 ? 'Unblock' : 'Reinstate');
+    forgive.title = 'Clear all strikes for this address.';
     forgive.addEventListener('click', () => act(forgive, async () => {
       const { error: e } = await supabase.from('poster_addresses').update({ strikes: 0 }).eq('ip_hash', a.ip_hash);
       if (e) throw e;
@@ -675,6 +726,7 @@ function discussionRow(d, count) {
   if (d.latitude != null) bits.push(d.indoor ? 'pinned indoors' : 'pinned');
   if (d.status === 'pending' && d.review_reason) bits.push(describeReasons(d.review_reason));
   if (d.status === 'approved' && d.report_count) bits.push(`⚑ ${d.report_count}`);
+  if (d.status === 'rejected') bits.push(`rejected ${formatDate(d.rejected_at)}${d.struck ? ' (gave a strike)' : ''}`);
   info.appendChild(el('p', 'small muted', bits.join(' · ')));
   row.appendChild(info);
 
@@ -692,19 +744,38 @@ function discussionRow(d, count) {
     },
   }));
   row.appendChild(read);
+  if (d.status === 'rejected') {
+    row.appendChild(restoreButton(() => restoreDiscussion(d.id)));
+    const gone = el('button', 'danger', 'Delete forever');
+    gone.type = 'button';
+    gone.addEventListener('click', () => {
+      if (!confirm(`Delete “${d.title}” and all its memories for good? This can't be undone.`)) return;
+      act(gone, () => deleteDiscussion(d.id));
+    });
+    row.appendChild(gone);
+    return row;
+  }
   if (d.status === 'pending') {
     const ok = el('button', 'primary', 'Approve');
     ok.type = 'button';
     ok.addEventListener('click', () => act(ok, () => approveDiscussion(d.id)));
     row.appendChild(ok);
   }
+  const del = el('button', null, 'Delete');
+  del.type = 'button';
+  del.title = 'Delete it and its memories for good, with no strike.';
+  del.addEventListener('click', () => {
+    if (!confirm(`Delete “${d.title}” and all its memories for good? No strike is given. This can't be undone.`)) return;
+    act(del, () => deleteDiscussion(d.id));
+  });
   const no = el('button', 'danger', 'Reject');
   no.type = 'button';
+  no.title = 'Hide it and give whoever started it a strike. You can restore it later.';
   no.addEventListener('click', () => {
-    if (!confirm(`Delete the discussion “${d.title}” and all its memories permanently, and add a strike to whoever started it?`)) return;
+    if (!confirm(`Reject “${d.title}”? It's hidden (with its memories) and whoever started it gets a strike. You can restore it later from "Blocked and rejected".`)) return;
     act(no, () => rejectDiscussion(d.id));
   });
-  row.appendChild(no);
+  row.append(del, no);
   return row;
 }
 

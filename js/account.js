@@ -24,7 +24,7 @@ async function loadMyDiscussions() {
       const info = el('div', 'grow');
       info.appendChild(el('p', null, d.title));
       const meta = el('p', 'small muted');
-      meta.append(d.status === 'approved' ? el('span', 'status-pill live', 'Open') : el('span', 'status-pill wait', 'Waiting for review'), ` ${formatDate(d.created_at)}`);
+      meta.append(d.status === 'approved' ? el('span', 'status-pill live', 'Open') : el('span', 'status-pill wait', d.status === 'rejected' ? 'Removed by the team' : 'Waiting for review'), ` ${formatDate(d.created_at)}`);
       info.appendChild(meta);
       row.appendChild(info);
       const open = el('a', 'button', 'Open');
@@ -57,6 +57,7 @@ $('signout').addEventListener('click', async () => { await signOut(); render(); 
 // Your memories
 // ---------------------------------------------------------------------------
 function statusPill(memory) {
+  if (memory.status === 'rejected') return el('span', 'status-pill wait', 'Removed by the team');
   return memory.status === 'approved'
     ? el('span', 'status-pill live', 'On the monument')
     : el('span', 'status-pill wait', 'Waiting for review');
@@ -137,6 +138,7 @@ function memoryRow(memory) {
     try { await deleteMyMemory(memory); await loadMine('Deleted.'); }
     catch (err) { alert(friendlyError(err)); del.disabled = false; }
   });
+  if (memory.status === 'rejected') edit.hidden = true;   // the team removed it
   row.append(read, edit, del);
   return row;
 }

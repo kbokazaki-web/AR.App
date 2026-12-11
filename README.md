@@ -23,6 +23,9 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 
 ## Discussions, reactions and site settings
 
+- **Moderation**: the team can **Delete** (gone for good, no strike), or **Reject** (hidden + a strike for the
+  poster). Rejected memories and discussions are kept in "Blocked and rejected" on the team page, where they
+  can be restored (the strike is taken back) or deleted forever; addresses with strikes can be reinstated.
 - **Several main monuments**: owners can create, name, place and delete as many as they like on the team
   page (Monuments card), each with its own memories, links and QR codes (`view.html?m=ID`, `add.html?m=ID`).
   Visitors without a link see the nearest mounted one and can switch on the start screen.

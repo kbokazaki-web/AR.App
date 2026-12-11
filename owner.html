@@ -209,9 +209,22 @@
       </div>
 
       <div class="card">
-        <h2>Addresses with strikes</h2>
-        <p class="small muted">Scrambled codes, not real addresses. 2 strikes: everything from it waits for review. 4 strikes: it can't post. Many people can share one address on mobile networks or public Wi-Fi, so forgive if in doubt.</p>
-        <div id="address-list"></div>
+        <h2>Blocked and rejected <span class="badge" id="rejected-count" hidden>0</span></h2>
+        <p class="small muted">Everything the team rejected is kept here, hidden from visitors. <strong>Restore</strong> puts it back and takes back the strike it gave. <strong>Delete forever</strong> removes it for good. (To remove something without giving a strike, use <strong>Delete</strong> instead of Reject.)</p>
+
+        <details class="mod-section" id="mod-rejected-memories">
+          <summary><span>Rejected memories</span> <span class="small muted" id="rejected-memories-total"></span></summary>
+          <div id="rejected-memories"></div>
+        </details>
+        <details class="mod-section" id="mod-rejected-discussions">
+          <summary><span>Rejected discussions</span> <span class="small muted" id="rejected-discussions-total"></span></summary>
+          <div id="rejected-discussions"></div>
+        </details>
+        <details class="mod-section" id="mod-addresses">
+          <summary><span>Addresses with strikes</span> <span class="small muted" id="addresses-total"></span></summary>
+          <p class="small muted">Scrambled codes, not real addresses. 2 strikes: everything from it waits for review. 4 strikes: blocked from posting. Many people can share one address on mobile networks or public Wi-Fi, so reinstate if in doubt.</p>
+          <div id="address-list"></div>
+        </details>
       </div>
 
       <div class="card">

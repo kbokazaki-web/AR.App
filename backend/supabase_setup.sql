@@ -207,6 +207,17 @@ create table if not exists public.discussions (
 );
 create index if not exists discussions_status on public.discussions (status, created_at);
 
+-- Rejected memories and discussions are kept (hidden) so the team can restore them; "struck" says
+-- whether rejecting gave the poster a strike (restoring takes it back). "Delete" removes for good.
+alter table public.memories    drop constraint if exists memories_status_check;
+alter table public.memories    add constraint memories_status_check check (status in ('pending', 'approved', 'rejected'));
+alter table public.memories    add column if not exists rejected_at timestamptz;
+alter table public.memories    add column if not exists struck boolean not null default false;
+alter table public.discussions drop constraint if exists discussions_status_check;
+alter table public.discussions add constraint discussions_status_check check (status in ('pending', 'approved', 'rejected'));
+alter table public.discussions add column if not exists rejected_at timestamptz;
+alter table public.discussions add column if not exists struck boolean not null default false;
+
 create table if not exists private.discussion_posters (
   discussion_id bigint primary key,
   ip_hash       text not null
@@ -675,6 +686,7 @@ begin
   if auth.uid() is null then raise exception 'Sign in to edit your memories.'; end if;
   select * into v_mem from public.memories where id = p_memory_id and user_id = auth.uid();
   if not found then raise exception 'That memory isn’t yours, or it no longer exists.'; end if;
+  if v_mem.status = 'rejected' then raise exception 'The team removed this memory, so it can’t be edited.'; end if;
 
   p_title       := coalesce(trim(p_title), '');
   p_body        := coalesce(trim(p_body), '');
@@ -766,8 +778,8 @@ begin
 end;
 $$;
 
--- Reject = delete permanently + 1 strike for the posting address.
--- (The website deletes the photo file first.)
+-- Reject = hide it in the team's "Rejected" list + 1 strike for the posting address.
+-- Restore puts it back and takes the strike back; Delete removes it for good with no strike.
 create or replace function public.reject_memory(p_memory_id bigint)
 returns void
 language plpgsql volatile security definer set search_path = '' as $$
@@ -775,6 +787,7 @@ declare
   v_hash text;
 begin
   if not public.is_staff() then raise exception 'Only the team can do that.'; end if;
+  if not exists (select 1 from public.memories where id = p_memory_id and status <> 'rejected') then return; end if;
 
   select ip_hash into v_hash from private.memory_posters where memory_id = p_memory_id;
   if v_hash is not null then
@@ -784,6 +797,43 @@ begin
       set strikes = public.poster_addresses.strikes + 1, last_strike_at = now();
   end if;
 
+  delete from private.memory_reports where memory_id = p_memory_id;
+  update public.memories
+     set status = 'rejected', rejected_at = now(), struck = (v_hash is not null), report_count = 0
+   where id = p_memory_id;
+end;
+$$;
+
+-- Team: put a rejected memory back on its monument/discussion, and take back its strike.
+create or replace function public.restore_memory(p_memory_id bigint)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_mem  public.memories;
+  v_hash text;
+begin
+  if not public.is_staff() then raise exception 'Only the team can do that.'; end if;
+  select * into v_mem from public.memories where id = p_memory_id and status = 'rejected';
+  if not found then return; end if;
+  if v_mem.struck then
+    select ip_hash into v_hash from private.memory_posters where memory_id = p_memory_id;
+    update public.poster_addresses set strikes = greatest(strikes - 1, 0) where ip_hash = v_hash;
+  end if;
+  update public.memories
+     set status        = 'approved',
+         slot_index    = coalesce(slot_index, nextval('public.memory_slot_seq')),
+         approved_at   = coalesce(approved_at, now()),
+         review_reason = null, rejected_at = null, struck = false
+   where id = p_memory_id;
+end;
+$$;
+
+-- Team: delete a memory for good, without a strike. (The website deletes the photo first.)
+create or replace function public.delete_memory(p_memory_id bigint)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if not public.is_staff() then raise exception 'Only the team can do that.'; end if;
   delete from private.memory_reports where memory_id = p_memory_id;
   delete from private.memory_posters where memory_id = p_memory_id;
   delete from public.memories        where id = p_memory_id;
@@ -967,8 +1017,8 @@ begin
 end;
 $$;
 
--- Team: reject = delete the discussion and its memories + 1 strike for whoever started it.
--- (The website deletes the memories' photos first.)
+-- Team: reject = hide the discussion (and so its memories) in the "Rejected" list + 1 strike for
+-- whoever started it. Restore brings it back and takes the strike back; Delete removes it for good.
 create or replace function public.reject_discussion(p_discussion_id bigint)
 returns void
 language plpgsql volatile security definer set search_path = '' as $$
@@ -976,11 +1026,45 @@ declare
   v_hash text;
 begin
   if not public.is_staff() then raise exception 'Only the team can do that.'; end if;
+  if not exists (select 1 from public.discussions where id = p_discussion_id and status <> 'rejected') then return; end if;
   select ip_hash into v_hash from private.discussion_posters where discussion_id = p_discussion_id;
   if v_hash is not null then
     insert into public.poster_addresses (ip_hash, strikes, last_strike_at) values (v_hash, 1, now())
     on conflict (ip_hash) do update set strikes = public.poster_addresses.strikes + 1, last_strike_at = now();
   end if;
+  delete from private.discussion_reports where discussion_id = p_discussion_id;
+  update public.discussions
+     set status = 'rejected', rejected_at = now(), struck = (v_hash is not null), report_count = 0
+   where id = p_discussion_id;
+end;
+$$;
+
+create or replace function public.restore_discussion(p_discussion_id bigint)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_disc public.discussions;
+  v_hash text;
+begin
+  if not public.is_staff() then raise exception 'Only the team can do that.'; end if;
+  select * into v_disc from public.discussions where id = p_discussion_id and status = 'rejected';
+  if not found then return; end if;
+  if v_disc.struck then
+    select ip_hash into v_hash from private.discussion_posters where discussion_id = p_discussion_id;
+    update public.poster_addresses set strikes = greatest(strikes - 1, 0) where ip_hash = v_hash;
+  end if;
+  update public.discussions set status = 'approved', review_reason = null, rejected_at = null, struck = false
+   where id = p_discussion_id;
+end;
+$$;
+
+-- Team: delete a discussion and its memories for good, without a strike.
+-- (The website deletes the memories' photos first.)
+create or replace function public.delete_discussion(p_discussion_id bigint)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if not public.is_staff() then raise exception 'Only the team can do that.'; end if;
   delete from private.memory_reports where memory_id in (select id from public.memories where discussion_id = p_discussion_id);
   delete from private.memory_posters where memory_id in (select id from public.memories where discussion_id = p_discussion_id);
   delete from private.discussion_reports where discussion_id = p_discussion_id;
@@ -1104,6 +1188,10 @@ begin
     'public.delete_my_memory(bigint)',
     'public.delete_my_account()',
     'public.approve_memory(bigint)',
+    'public.restore_memory(bigint)',
+    'public.delete_memory(bigint)',
+    'public.restore_discussion(bigint)',
+    'public.delete_discussion(bigint)',
     'public.reject_memory(bigint)',
     'public.team_overview()',
     'public.create_team_invite(text, text)',
@@ -1125,6 +1213,10 @@ grant execute on function public.report_discussion(bigint, text)               t
 grant execute on function public.react_memory(bigint, text, text)              to anon, authenticated;
 grant execute on function public.my_reactions(bigint[], text)                  to anon, authenticated;
 grant execute on function public.delete_monument(int)                       to authenticated;
+grant execute on function public.restore_memory(bigint)                     to authenticated;
+grant execute on function public.delete_memory(bigint)                      to authenticated;
+grant execute on function public.restore_discussion(bigint)                 to authenticated;
+grant execute on function public.delete_discussion(bigint)                  to authenticated;
 grant execute on function public.approve_discussion(bigint)                    to authenticated;
 grant execute on function public.reject_discussion(bigint)                     to authenticated;
 grant execute on function public.delete_my_discussion(bigint)                  to authenticated;

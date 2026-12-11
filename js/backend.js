@@ -171,11 +171,22 @@ export async function approveMemory(id) {
 }
 
 /** Deletes the memory and its photo permanently, and adds a strike to the address that posted it. */
+/** Team: hide it in the Rejected list and give the poster a strike (both undone by restoreMemory). */
 export async function rejectMemory(memory) {
-  if (memory.image_path) {
-    await supabase.storage.from(PHOTO_BUCKET).remove([memory.image_path]);
-  }
   const { error } = await supabase.rpc('reject_memory', { p_memory_id: memory.id });
+  if (error) throw error;
+}
+
+/** Team: put a rejected memory back and take back its strike. */
+export async function restoreMemory(id) {
+  const { error } = await supabase.rpc('restore_memory', { p_memory_id: id });
+  if (error) throw error;
+}
+
+/** Team: delete a memory (and its photo) for good, with no strike. */
+export async function deleteMemory(memory) {
+  if (memory.image_path) await supabase.storage.from(PHOTO_BUCKET).remove([memory.image_path]);
+  const { error } = await supabase.rpc('delete_memory', { p_memory_id: memory.id });
   if (error) throw error;
 }
 
@@ -422,10 +433,22 @@ export async function approveDiscussion(id) {
   if (error) throw error;
 }
 
-/** Team: deletes the discussion, its memories and their photos, and adds a strike to whoever started it. */
+/** Team: hide the discussion in the Rejected list and give whoever started it a strike. */
 export async function rejectDiscussion(id) {
-  await removePhotosOfDiscussion(id);
   const { error } = await supabase.rpc('reject_discussion', { p_discussion_id: id });
+  if (error) throw error;
+}
+
+/** Team: bring a rejected discussion back and take back its strike. */
+export async function restoreDiscussion(id) {
+  const { error } = await supabase.rpc('restore_discussion', { p_discussion_id: id });
+  if (error) throw error;
+}
+
+/** Team: delete a discussion, its memories and their photos for good, with no strike. */
+export async function deleteDiscussion(id) {
+  await removePhotosOfDiscussion(id);
+  const { error } = await supabase.rpc('delete_discussion', { p_discussion_id: id });
   if (error) throw error;
 }
 
