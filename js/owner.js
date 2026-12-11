@@ -1,6 +1,6 @@
 // Team page. Owners: mount / move / unmount the monument, moderate, manage the team.
 // Moderators: moderate only. Signed-in accounts that aren't on the team can join with an invite code.
-import { supabase, fetchStatue, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset,
+import { supabase, emotionInfo, scaleInfo, fetchStatue, isConfigured, friendlyError, approveMemory, rejectMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset,
   fetchSettings, saveSetting, fetchScaleColors, setScaleColor, fetchReactionTypes, setReactionEmoji,
   approveDiscussion, rejectDiscussion, discussionLinks } from './backend.js';
 import { compassText, moveByMeters } from './geo.js';
@@ -168,7 +168,7 @@ function describeReasons(reason) {
 
 async function act(button, fn) {
   button.disabled = true;
-  try { await fn(); await loadMemories(); await loadAddresses(); }
+  try { await fn(); await loadModeration(); await loadAddresses(); }
   catch (err) { alert(friendlyError(err)); button.disabled = false; }
 }
 
@@ -227,25 +227,137 @@ function memoryRow(memory, pending) {
   return row;
 }
 
-async function loadMemories() {
-  const { data, error } = await supabase.from('memories').select('*').order('slot_index', { ascending: false });
-  const pendingList = $('pending-list');
-  const approvedList = $('approved-list');
-  pendingList.replaceChildren();
-  approvedList.replaceChildren();
-  if (error) { pendingList.textContent = friendlyError(error); return; }
+// Moderation: two dropdowns (main monument, discussions). Each discussion is its own dropdown
+// with its memories. Memories are grouped by emotion (monument) or slider step (discussions), or
+// sorted newest first / by reactions (the "Sort memories" menu).
+const reactionTotal = (m) => Object.values(m.reactions || {}).reduce((a, b) => a + b, 0);
+const openSections = new Set();         // which dropdowns are open, kept across refreshes
+let moderationLoaded = false;
 
-  const pending = data.filter((m) => m.status === 'pending');
-  const approved = data.filter((m) => m.status === 'approved');
-  $('pending-count').textContent = String(pending.length);
-  document.title = pending.length ? `(${pending.length}) Owner · Memory Space` : 'Owner · Memory Space';
-
-  if (!pending.length) pendingList.appendChild(el('p', 'small muted', 'Nothing waiting.'));
-  pending.forEach((m) => pendingList.appendChild(memoryRow(m, true)));
-
-  if (!approved.length) approvedList.appendChild(el('p', 'small muted', 'No memories on the monument yet.'));
-  approved.forEach((m) => approvedList.appendChild(memoryRow(m, false)));
+function sortMemories(list) {
+  const mode = $('moderation-sort').value;
+  const newest = (a, b) => (b.created_at || '').localeCompare(a.created_at || '');
+  if (mode === 'reactions') return [...list].sort((a, b) => reactionTotal(b) - reactionTotal(a) || newest(a, b));
+  return [...list].sort(newest);
 }
+
+/** Group heading with a colour dot, e.g. "● Happy (3)". */
+function groupHeading(label, color, count) {
+  const h = el('p', 'mod-group');
+  const dot = el('span', 'mod-dot');
+  dot.style.background = color || 'transparent';
+  if (!color) dot.style.border = '1px solid rgba(255,255,255,.4)';
+  h.append(dot, document.createTextNode(` ${label} (${count})`));
+  return h;
+}
+
+/** Memories into `box`: grouped by feeling (emotion or slider step) or as one sorted list. */
+function renderMemoryList(box, list, pending, emptyText) {
+  box.replaceChildren();
+  if (!list.length) { box.appendChild(el('p', 'small muted', emptyText)); return; }
+  if ($('moderation-sort').value !== 'feeling') {
+    sortMemories(list).forEach((m) => box.appendChild(memoryRow(m, pending)));
+    return;
+  }
+  const groups = new Map();
+  for (const m of list) {
+    const key = m.scale ? `s${m.scale}` : m.emotion ? `e${m.emotion}` : 'none';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+  }
+  const order = (k) => (k[0] === 's' ? Number(k.slice(1))
+    : k[0] === 'e' ? 100 + (emotionInfo(k.slice(1))?.sort ?? 99) : 1000);
+  for (const key of [...groups.keys()].sort((a, b) => order(a) - order(b))) {
+    const items = sortMemories(groups.get(key));
+    let label = 'No emotion';
+    let color = null;
+    if (key[0] === 's') { const info = scaleInfo(Number(key.slice(1))); label = `${key.slice(1)} · ${info?.label || 'Step'}`; color = info?.color; }
+    else if (key[0] === 'e') { const info = emotionInfo(key.slice(1)); label = info?.label || key.slice(1); color = info?.color; }
+    box.appendChild(groupHeading(label, color, items.length));
+    items.forEach((m) => box.appendChild(memoryRow(m, pending)));
+  }
+}
+
+function keepOpen(details, key, defaultOpen) {
+  details.open = moderationLoaded ? openSections.has(key) : defaultOpen;
+  if (details.open) openSections.add(key);
+  details.addEventListener('toggle', () => { if (details.open) openSections.add(key); else openSections.delete(key); });
+}
+
+async function loadModeration() {
+  const [mem, disc] = await Promise.all([
+    supabase.from('memories').select('*').order('slot_index', { ascending: false }),
+    supabase.from('discussions').select('*').order('created_at', { ascending: false }),
+  ]);
+  if (mem.error || disc.error) { $('pending-list').textContent = friendlyError(mem.error || disc.error); return; }
+  const memories = mem.data ?? [];
+  const discussions = disc.data ?? [];
+  discussionTitles = Object.fromEntries(discussions.map((d) => [d.id, d.title]));
+
+  // Main monument
+  const main = memories.filter((m) => !m.discussion_id);
+  const mainPending = main.filter((m) => m.status === 'pending');
+  const mainApproved = main.filter((m) => m.status === 'approved');
+  renderMemoryList($('pending-list'), mainPending, true, 'Nothing waiting.');
+  renderMemoryList($('approved-list'), mainApproved, false, 'No memories on the monument yet.');
+  $('monument-pending-count').textContent = String(mainPending.length);
+  $('monument-pending-count').hidden = !mainPending.length;
+  $('monument-total').textContent = `${mainApproved.length} ${mainApproved.length === 1 ? 'memory' : 'memories'}`;
+
+  // Discussions
+  const byDiscussion = {};
+  for (const m of memories) if (m.discussion_id) (byDiscussion[m.discussion_id] ||= []).push(m);
+  const pendingDisc = discussions.filter((d) => d.status === 'pending');
+  const openDisc = discussions.filter((d) => d.status === 'approved');
+  const pendingBox = $('discussions-pending');
+  pendingBox.replaceChildren();
+  if (!pendingDisc.length) pendingBox.appendChild(el('p', 'small muted', 'No discussions waiting.'));
+  pendingDisc.forEach((d) => pendingBox.appendChild(discussionRow(d, (byDiscussion[d.id] || []).length)));
+
+  const openBox = $('discussions-open');
+  openBox.replaceChildren();
+  if (!openDisc.length) openBox.appendChild(el('p', 'small muted', 'No open discussions yet.'));
+  let discMemPending = 0;
+  for (const d of openDisc) {
+    const list = byDiscussion[d.id] || [];
+    const waiting = list.filter((m) => m.status === 'pending');
+    const shown = list.filter((m) => m.status === 'approved');
+    discMemPending += waiting.length;
+    const box = el('details', 'mod-section mod-discussion');
+    const summary = el('summary');
+    summary.append(el('span', null, d.title));
+    if (waiting.length) { const b = el('span', 'badge', String(waiting.length)); summary.append(' ', b); }
+    summary.append(' ', el('span', 'small muted', `${shown.length} ${shown.length === 1 ? 'memory' : 'memories'}`));
+    box.appendChild(summary);
+    box.appendChild(discussionRow(d, list.length));
+    if (waiting.length) {
+      box.appendChild(el('h3', null, 'Waiting for review'));
+      const w = el('div'); renderMemoryList(w, waiting, true, ''); box.appendChild(w);
+    }
+    box.appendChild(el('h3', null, 'Memories'));
+    const a = el('div'); renderMemoryList(a, shown, false, 'No memories yet.'); box.appendChild(a);
+    keepOpen(box, `d${d.id}`, waiting.length > 0);
+    openBox.appendChild(box);
+  }
+  const discPending = pendingDisc.length + discMemPending;
+  $('discussions-pending-count').textContent = String(discPending);
+  $('discussions-pending-count').hidden = !discPending;
+  $('discussions-total').textContent = `${openDisc.length} open`;
+
+  // Top-level dropdowns: open the first time if something is waiting; afterwards keep as left.
+  if (!moderationLoaded) {
+    keepOpen($('mod-monument'), 'monument', mainPending.length > 0);
+    keepOpen($('mod-discussions'), 'discussions', discPending > 0);
+  }
+  moderationLoaded = true;
+
+  const total = mainPending.length + discPending;
+  $('pending-count').textContent = String(total);
+  document.title = total ? `(${total}) Owner · Memory Space` : 'Owner · Memory Space';
+}
+const loadMemories = loadModeration;
+const loadDiscussions = loadModeration;
+$('moderation-sort').addEventListener('change', loadModeration);
 
 async function loadAddresses() {
   const list = $('address-list');
@@ -485,39 +597,17 @@ function discussionRow(d, count) {
   if (d.status === 'pending') {
     const ok = el('button', 'primary', 'Approve');
     ok.type = 'button';
-    ok.addEventListener('click', () => act(ok, async () => { await approveDiscussion(d.id); await loadDiscussions(); }));
+    ok.addEventListener('click', () => act(ok, () => approveDiscussion(d.id)));
     row.appendChild(ok);
   }
   const no = el('button', 'danger', 'Reject');
   no.type = 'button';
   no.addEventListener('click', () => {
     if (!confirm(`Delete the discussion “${d.title}” and all its memories permanently, and add a strike to whoever started it?`)) return;
-    act(no, async () => { await rejectDiscussion(d.id); await loadDiscussions(); });
+    act(no, () => rejectDiscussion(d.id));
   });
   row.appendChild(no);
   return row;
-}
-
-async function loadDiscussions() {
-  const pendingList = $('discussions-pending');
-  const openList = $('discussions-open');
-  pendingList.replaceChildren();
-  openList.replaceChildren();
-  const [{ data, error }, counts] = await Promise.all([
-    supabase.from('discussions').select('*').order('created_at', { ascending: false }),
-    supabase.from('memories').select('discussion_id').not('discussion_id', 'is', null),
-  ]);
-  if (error) { pendingList.textContent = friendlyError(error); return; }
-  const perDiscussion = {};
-  for (const r of counts.data ?? []) perDiscussion[r.discussion_id] = (perDiscussion[r.discussion_id] || 0) + 1;
-  discussionTitles = Object.fromEntries(data.map((d) => [d.id, d.title]));
-  const pending = data.filter((d) => d.status === 'pending');
-  const open = data.filter((d) => d.status === 'approved');
-  $('discussions-pending-count').textContent = String(pending.length);
-  if (!pending.length) pendingList.appendChild(el('p', 'small muted', 'No discussions waiting.'));
-  pending.forEach((d) => pendingList.appendChild(discussionRow(d, perDiscussion[d.id])));
-  if (!open.length) openList.appendChild(el('p', 'small muted', 'No open discussions yet.'));
-  open.forEach((d) => openList.appendChild(discussionRow(d, perDiscussion[d.id])));
 }
 
 // ---------------------------------------------------------------------------
@@ -683,7 +773,7 @@ async function loadTools(user) {
   $('team-card').hidden = !isOwner;
   $('models-card').hidden = !isOwner;
   await loadEmotionColors();
-  await Promise.all([loadReactionTypes(), loadScaleColors(), loadDiscussions(), loadSettings()]);
+  await Promise.all([loadReactionTypes(), loadScaleColors(), loadSettings()]);
 
   try {
     statue = await fetchStatue();
@@ -710,7 +800,7 @@ async function loadTools(user) {
     loadTeam();
     loadAssets();
   }
-  loadMemories();
+  loadModeration();
   loadAddresses();
   loadBannedWords();
 }

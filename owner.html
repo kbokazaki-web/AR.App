@@ -159,24 +159,34 @@
         <div id="reactions-status" class="status" hidden></div>
       </div>
 
-      <div class="card">
-        <h2>Discussions <span class="badge" id="discussions-pending-count">0</span></h2>
-        <p class="small muted">Discussions waiting for review (flagged words, repeat-strike addresses, 3 reports, or all of them when "approve new discussions" is on), then the open ones. Reject deletes a discussion with its memories and adds a strike to whoever started it.</p>
-        <div id="discussions-pending"></div>
-        <h3>Open discussions</h3>
-        <div id="discussions-open"></div>
-      </div>
+      <div class="card" id="moderation-card">
+        <h2>Moderation <span class="badge" id="pending-count">0</span></h2>
+        <p class="small muted">Open a section to review it. Things waiting for review are at the top of each (photos, flagged words, repeat-strike addresses, 3 reports, or everything when approval is switched on). Approve puts it up; Reject deletes it permanently and adds a strike to whoever posted it. ⚑ shows reports (3 hides it automatically).</p>
+        <div class="row" style="margin:6px 0 10px">
+          <label class="small" for="moderation-sort" style="margin:0">Sort memories</label>
+          <select id="moderation-sort" style="width:auto">
+            <option value="feeling">By emotion / slider step</option>
+            <option value="newest">Newest first</option>
+            <option value="reactions">Most reactions</option>
+          </select>
+        </div>
 
-      <div class="card">
-        <h2>Waiting for review <span class="badge" id="pending-count">0</span></h2>
-        <p class="small muted">Photos, flagged words, repeat-strike addresses and reported memories wait here. Approve to put it on the monument; Reject deletes it permanently and adds a strike to the address that posted it.</p>
-        <div id="pending-list"></div>
-      </div>
+        <details class="mod-section" id="mod-monument">
+          <summary><span>Main monument</span> <span class="badge" id="monument-pending-count" hidden>0</span> <span class="small muted" id="monument-total"></span></summary>
+          <h3>Waiting for review</h3>
+          <div id="pending-list"></div>
+          <h3>On the monument</h3>
+          <div id="approved-list"></div>
+        </details>
 
-      <div class="card">
-        <h2>On the monument and in discussions</h2>
-        <p class="small muted">Reject anything that shouldn't be there. Numbers show how many reports it has (3 hides it automatically).</p>
-        <div id="approved-list"></div>
+        <details class="mod-section" id="mod-discussions">
+          <summary><span>Discussions</span> <span class="badge" id="discussions-pending-count" hidden>0</span> <span class="small muted" id="discussions-total"></span></summary>
+          <h3>Discussions waiting for review</h3>
+          <div id="discussions-pending"></div>
+          <h3>Open discussions</h3>
+          <p class="small muted">Open one to see its memories.</p>
+          <div id="discussions-open"></div>
+        </details>
       </div>
 
       <div class="card">
