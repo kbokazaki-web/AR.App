@@ -185,7 +185,7 @@ function addMonument(gltf) {
     mixer = new THREE.AnimationMixer(model);
     gltf.animations.forEach((clip) => mixer.clipAction(clip).play());
   }
-  rebuildMemoryNodes();
+  rebuildMemoryNodes({ glide: false });   // first real layout: no glide
 }
 
 function loadSound() {
@@ -253,29 +253,40 @@ function memoryObject(hex) {
 }
 const tapTargets = [];
 
-function slotPosition(slotIndex) {
-  const order = Math.max(0, slotIndex);           // database slots start at 0
-  const target = new THREE.Vector3();
-  const socket = memorySlots[order];
-  if (socket) {
-    socket.getWorldPosition(target);
-    return monument.worldToLocal(target);
-  }
-
-  const socketCount = memorySlots.filter(Boolean).length;
-  const i = order - socketCount;
-  const { perRing, ringSpacingM, helixStartM } = CONFIG.memories;
+// ---------------------------------------------------------------------------
+// Where memories go, and how they drift
+//
+// Memories on Memory_0, Memory_1... sockets in the model sit on those sockets.
+// The rest are spread evenly around the monument in height bands ("layers"):
+//  - every layer gets at least two memories, so no layer is lopsided (one layer until there are
+//    four memories, then two, and so on up to what the monument's height allows);
+//  - memories take turns between layers, and inside a layer they're spaced exactly evenly
+//    (two opposite each other, three a third of a turn apart, ...);
+//  - each layer turns together very slowly, neighbouring layers in opposite directions, while each
+//    memory gently rises and sinks;
+//  - when memories are added or removed the others glide to their new places.
+// ---------------------------------------------------------------------------
+function maxLayersForModel() {
   const size = modelBounds.getSize(new THREE.Vector3());
-  const radius = Math.max(size.x, size.z) / 2 + 0.45;
-  const ring = Math.floor(i / perRing);
-  const step = (Math.PI * 2) / perRing;
-  const angle = (i % perRing) * step + (ring % 2) * step * 0.5;
-  const height = Math.min(helixStartM + ring * ringSpacingM, Math.max(size.y, helixStartM));
-  return target.set(Math.cos(angle) * radius, height, Math.sin(angle) * radius);
+  return Math.max(1, Math.min(CONFIG.memories.maxLayers, Math.round(size.y / CONFIG.memories.layerSpacingM)));
 }
 
-// Each memory drifts very slowly around the monument, some clockwise and some anticlockwise,
-// while rising and sinking. The pattern comes from the memory's id, so it's the same every visit.
+/** Layout of the rank-th free (not on a socket) memory out of `count`. */
+function memoryLayout(rank, count) {
+  const size = modelBounds.getSize(new THREE.Vector3());
+  const layers = Math.max(1, Math.min(maxLayersForModel(), Math.floor(count / 2)));
+  const layer = rank % layers;
+  const inLayer = Math.ceil((count - layer) / layers);          // how many share this layer
+  const k = Math.floor(rank / layers);                           // position within the layer
+  const low = CONFIG.memories.lowestM;
+  const high = Math.max(low, size.y - 0.2);
+  const height = layers === 1 ? Math.min((low + high) / 2, low + 0.6) : low + (high - low) * (layer / (layers - 1));
+  // Layers start a little turned from each other so memories don't line up vertically.
+  const angle = (layer * Math.PI) / layers / Math.max(1, inLayer) * 2 + (k * Math.PI * 2) / inLayer;
+  const radius = Math.max(size.x, size.z) / 2 + 0.45 + layer * 0.08;
+  return { layers, layer, angle, height, radius };
+}
+
 function seededRandom(seed) {
   // mulberry32, with the seed mixed first so neighbouring ids get unrelated patterns
   let x = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) >>> 0;
@@ -288,45 +299,79 @@ function seededRandom(seed) {
   };
 }
 
-function orbitFor(memory, start, onSocket) {
+function orbitFor(memory, layout) {
   const o = CONFIG.memories.orbit;
   const rnd = seededRandom(Number(memory.id) || 1);
   const between = ([a, b]) => a + (b - a) * rnd();
   const size = modelBounds.getSize(new THREE.Vector3());
+  const [slow, fast] = o.speedDegPerSec;
+  const { layers, layer } = layout;
   return {
-    enabled: o.enabled && !onSocket,              // memories placed on sockets in the model stay there
-    radius: Math.hypot(start.x, start.z) + (rnd() - 0.5) * 2 * o.radiusJitterM,
-    angle: Math.atan2(start.z, start.x),
-    direction: rnd() < 0.5 ? 1 : -1,              // clockwise or anticlockwise
-    speed: between(o.speedDegPerSec) * DEG,
+    enabled: o.enabled,
+    radius: layout.radius,
+    angle: layout.angle,
+    direction: layer % 2 === 0 ? 1 : -1,                         // clockwise / anticlockwise by layer
+    speed: (layers === 1 ? slow : slow + (fast - slow) * (layer / (layers - 1))) * DEG,
     // Keep the whole rise-and-fall above the ground and within the monument's height.
-    baseY: THREE.MathUtils.clamp(start.y, 0.3 + o.verticalRangeM, Math.max(size.y + 0.3 - o.verticalRangeM, 0.3 + o.verticalRangeM)),
+    baseY: THREE.MathUtils.clamp(layout.height, 0.3 + o.verticalRangeM, Math.max(size.y + 0.3 - o.verticalRangeM, 0.3 + o.verticalRangeM)),
     rangeY: o.verticalRangeM,
-    minY: 0.25,
-    maxY: Math.max(size.y + 0.3, start.y),
     periodY: between(o.verticalPeriodSec),
     phaseY: rnd() * Math.PI * 2,
   };
 }
 
+function orbitPosition(o, t, target) {
+  const a = o.angle + o.direction * o.speed * t;
+  const y = o.baseY + Math.sin((t / o.periodY) * Math.PI * 2 + o.phaseY) * o.rangeY;
+  return target.set(Math.cos(a) * o.radius, y, Math.sin(a) * o.radius);
+}
+
+const GLIDE_SECONDS = 4;
+const glideTmp = new THREE.Vector3();
 function moveMemories(t) {
   for (const node of nodesRoot.children) {
     const o = node.userData.orbit;
-    if (!o?.enabled) continue;
-    const a = o.angle + o.direction * o.speed * t;
-    const y = THREE.MathUtils.clamp(o.baseY + Math.sin((t / o.periodY) * Math.PI * 2 + o.phaseY) * o.rangeY, o.minY, o.maxY);
-    node.position.set(Math.cos(a) * o.radius, y, Math.sin(a) * o.radius);
+    if (!o) continue;                                            // on a socket: stays put
+    if (o.enabled) orbitPosition(o, t, glideTmp);
+    else glideTmp.copy(node.userData.home);
+    const g = node.userData.glideFrom;
+    if (g) {
+      if (node.userData.glideStart == null) node.userData.glideStart = t;
+      const p = THREE.MathUtils.clamp((t - node.userData.glideStart) / GLIDE_SECONDS, 0, 1);
+      const ease = p * p * (3 - 2 * p);
+      glideTmp.lerpVectors(g, glideTmp, ease);
+      if (p >= 1) node.userData.glideFrom = null;
+    }
+    node.position.copy(glideTmp);
   }
 }
 
-function rebuildMemoryNodes() {
+function rebuildMemoryNodes({ glide = true } = {}) {
   monument.updateMatrixWorld(true);
+  // Remember where each memory is now, so it can glide to its new place.
+  const previous = new Map(nodesRoot.children.map((n) => [n.userData.memoryId, n.position.clone()]));
   nodesRoot.clear();
   tapTargets.length = 0;
   memoryMixers.length = 0;
-  for (const memory of state.memories) {
+
+  const sockets = memorySlots.filter(Boolean);
+  const ordered = [...state.memories].sort((a, b) => (a.slot_index ?? 0) - (b.slot_index ?? 0));
+  const free = ordered.slice(sockets.length);
+
+  ordered.forEach((memory, index) => {
     const node = new THREE.Group();
-    node.position.copy(slotPosition(memory.slot_index));
+    node.userData.memoryId = memory.id;
+    if (index < sockets.length) {
+      sockets[index].getWorldPosition(node.position);
+      monument.worldToLocal(node.position);
+    } else {
+      const layout = memoryLayout(index - sockets.length, free.length);
+      node.userData.orbit = orbitFor(memory, layout);
+      node.userData.home = new THREE.Vector3(Math.cos(layout.angle) * layout.radius, layout.height, Math.sin(layout.angle) * layout.radius);
+      orbitPosition(node.userData.orbit, clock.elapsedTime, node.position);
+      const before = previous.get(memory.id);
+      if (glide && before && before.distanceTo(node.position) > 0.05) node.userData.glideFrom = before;
+    }
 
     const hex = memoryColor(memory);
     let visual;
@@ -344,9 +389,8 @@ function rebuildMemoryNodes() {
     tapTargets.push(tap);
 
     node.userData.phase = Math.random() * Math.PI * 2;
-    node.userData.orbit = orbitFor(memory, node.position, Boolean(memorySlots[Math.max(0, memory.slot_index)]));
     nodesRoot.add(node);
-  }
+  });
   $('memory-count').textContent = state.memories.length ? `(${state.memories.length})` : '';
 }
 
