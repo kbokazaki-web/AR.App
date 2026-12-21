@@ -89,6 +89,20 @@ const TOURS = {
       { target: '#signin-card', shape: 'box', title: 'Your account (optional)',
         text: 'Create an account if you’d like to edit or delete your memories later. You don’t need one to take part.' },
     ],
+    next: { href: 'monuments.html', label: 'Next: the monuments' },
+  },
+  monuments: {
+    label: 'Monuments',
+    steps: [
+      { target: 'h1', shape: 'box', title: 'Pick a monument',
+        text: 'Every monument is listed here, each at its own real spot. Pick the one you want to see.' },
+      { target: '.monument-place', title: 'Where it is',
+        text: 'You can always see which city a monument is in. Once you’re in that city, its address shows too.' },
+      { target: '#use-location', title: 'Nearest first',
+        text: 'Allow your location to see how far away each one is, nearest first. Your location isn’t stored.' },
+      { target: '.monument-card .button.primary', title: 'See it',
+        text: 'Open the monument: through your camera at its spot, or as a preview from anywhere.' },
+    ],
     next: { href: 'view.html', label: 'Next: the monument' },
   },
 
@@ -97,8 +111,10 @@ const TOURS = {
     steps: [
       { target: '#start-heading', shape: 'box', title: 'The main monument',
         text: 'This is the main monument, used to remember important events. Every memory people leave floats around it.' },
+      { target: '#start-place', title: 'Where it is',
+        text: 'The city it’s in. Once you’re in that city, you’ll see its address and the way there.' },
       { target: '#start-monuments', shape: 'box', title: 'More than one monument',
-        text: 'There can be several. The nearest one is chosen for you; tap another to switch.' },
+        text: 'There can be several. The nearest one is chosen for you; tap here to pick another.' },
       { target: '#start-button', title: 'At the monument?',
         text: 'Tap here when you’re at its spot. Your phone’s camera shows the monument standing there.' },
       { target: '#demo-button', title: 'Not there?',

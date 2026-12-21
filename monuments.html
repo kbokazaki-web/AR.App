@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Monuments · Memory Space</title>
+  <link rel="stylesheet" href="css/style.css?v=202612211500">
+  <script type="importmap">
+    {
+      "imports": {
+        "./js/account-status.js": "./js/account-status.js?v=202612211500",
+        "./js/account.js": "./js/account.js?v=202612211500",
+        "./js/add.js": "./js/add.js?v=202612211500",
+        "./js/backend.js": "./js/backend.js?v=202612211500",
+        "./js/browser-notice.js": "./js/browser-notice.js?v=202612211500",
+        "./js/config.js": "./js/config.js?v=202612211500",
+        "./js/discuss.js": "./js/discuss.js?v=202612211500",
+        "./js/geo.js": "./js/geo.js?v=202612211500",
+        "./js/home.js": "./js/home.js?v=202612211500",
+        "./js/login.js": "./js/login.js?v=202612211500",
+        "./js/monuments.js": "./js/monuments.js?v=202612211500",
+        "./js/orientation.js": "./js/orientation.js?v=202612211500",
+        "./js/owner.js": "./js/owner.js?v=202612211500",
+        "./js/place-search.js": "./js/place-search.js?v=202612211500",
+        "./js/reader.js": "./js/reader.js?v=202612211500",
+        "./js/share.js": "./js/share.js?v=202612211500",
+        "./js/tutorial.js": "./js/tutorial.js?v=202612211500",
+        "./js/unlocks.js": "./js/unlocks.js?v=202612211500",
+        "./js/view.js": "./js/view.js?v=202612211500"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main class="page">
+    <p class="brand"><a href="index.html">Memory Space</a> <button type="button" class="link-button how-link small" data-tutorial>How it works</button></p>
+    <h1>Monuments</h1>
+    <p class="muted">Pick the monument you want to see. Go there in person to see it through your camera, or preview it from anywhere.</p>
+
+    <div class="card" id="near-card" hidden>
+      <p class="small muted" style="margin:0 0 8px">Allow your location to see how far away each monument is, and the address of any in your city. Your location isn’t stored.</p>
+      <button type="button" id="use-location" class="block">📍 Use my location</button>
+    </div>
+
+    <div id="list-status" class="status" hidden></div>
+    <div id="monument-list"></div>
+  </main>
+
+  <script type="module" src="js/account-status.js?v=202612211500"></script>
+  <script type="module" src="js/monuments.js?v=202612211500"></script>
+  <script type="module" src="js/tutorial.js?v=202612211500"></script>
+  <script type="module" src="js/browser-notice.js?v=202612211500"></script>
+</body>
+</html>

@@ -1244,31 +1244,8 @@ function showMonumentStart(current) {
   where.hidden = !line;
   $('start-place-note').hidden = !(current?.city && current.latitude == null && current.mounted);
   if (!$('start-place-note').hidden) $('start-place-note').textContent = `Its address shows once you’re in ${current.city}.`;
-  const box = $('start-monuments');
-  if (state.monuments.length < 2) { box.hidden = true; return; }
-  const key = state.monuments.map((m) => `${m.id}:${m.title}:${m.mounted}:${m.latitude != null}`).join() + (current?.id ?? '') + (state.user ? Math.round(state.user.lat * 1e4) : '');
-  if (box.dataset.key === key) return;
-  box.dataset.key = key;
-  const list = $('start-monument-list');
-  list.replaceChildren();
-  for (const m of state.monuments) {
-    const a = document.createElement('a');
-    a.className = `monument-choice${m.id === current?.id ? ' current' : ''}`;
-    a.href = `view.html?m=${m.id}`;
-    const name = document.createElement('strong');
-    name.textContent = m.title;
-    const info = document.createElement('span');
-    info.className = 'small muted';
-    const bits = [];
-    if (!m.mounted) bits.push('not mounted (team preview)');
-    else if (state.user && m.latitude != null) bits.push(`${formatDistance(distanceMeters(state.user.lat, state.user.lon, m.latitude, m.longitude))} away`);
-    if (placeLine(m)) bits.push(placeLine(m));
-    if (m.id === current?.id) bits.unshift('showing');
-    info.textContent = bits.join(' · ');
-    a.append(name, info);
-    list.appendChild(a);
-  }
-  box.hidden = false;
+  // Several monuments: a link to the Monuments page to pick another.
+  $('start-monuments').hidden = state.monuments.length < 2;
 }
 
 // ---------------------------------------------------------------------------

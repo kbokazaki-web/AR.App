@@ -34,6 +34,15 @@ export async function fetchMonuments() {
   return (data ?? []).map((m) => (d[m.id] ? { ...m, ...d[m.id], _draft: true } : m));
 }
 
+/** How many memories each main monument has: { monumentId: count }. */
+export async function fetchMonumentCounts() {
+  const { data, error } = await supabase.from('memories').select('monument_id').eq('status', 'approved').is('discussion_id', null);
+  if (error) return {};
+  const counts = {};
+  for (const r of data ?? []) if (r.monument_id != null) counts[r.monument_id] = (counts[r.monument_id] || 0) + 1;
+  return counts;
+}
+
 /** Team: all monuments with every detail (spot, hint, city, address), draft changes on top. */
 export async function fetchTeamMonuments() {
   const { data, error } = await supabase.rpc('team_monuments');

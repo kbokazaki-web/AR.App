@@ -44,6 +44,9 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 - **Badges**: a reward can come with a badge, an emoji with an optional title such as “🦊 Trailblazer” (team page › rewards). Claiming it lets people wear it next
   to their name on all their memories (monuments, altars and shrines), old and new (the first badge is worn straight away). On Your account
   they pick which badge to wear, or none, and whether its title shows next to the emoji or only when someone taps it. Changing or deleting a reward updates its badge everywhere.
+- **Monuments page** (`monuments.html`): every main monument to pick from, with its city, memory count and buttons to
+  see it or add a memory. With the visitor's location: distances, nearest first, and addresses for those in their
+  city. The home page's "See the monuments" opens it, and the viewer links back with "Choose another monument".
 - **City and address**: each main monument has a city and a street address (team page › Monuments, with “Fill in
   from the map pin”). Everyone sees the city; the address, location hint and exact spot only reach visitors within
   the distance set in Monument settings (default 25 km), so the way there only shows to people in that city.

@@ -360,3 +360,7 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 .place-search-row button { flex: none; width: auto; }
 .place-results { display: grid; gap: 6px; margin-top: 6px; }
 .place-result { text-align: left; justify-content: flex-start; font-size: .88rem; line-height: 1.35; padding: 9px 12px; white-space: normal; }
+
+/* Monuments page */
+.monument-card .monument-place { margin: 0 0 4px; font-weight: 600; color: var(--accent, #ffcf6b); }
+.monument-card.not-mounted { opacity: .7; border-style: dashed; }
