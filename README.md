@@ -23,9 +23,10 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 
 ## Discussions, reactions and site settings
 
-- **Browser notice**: every page and the viewer's start screen say it works best in Chrome or Safari. In other
-  browsers (Firefox, Samsung Internet, apps' built-in browsers like Instagram) a banner explains the camera/AR may
-  not work, with Open in Chrome (Android), Copy link and Continue anyway (`js/browser-notice.js`).
+- **Browser notice**: a small, quiet line under the Memory Space name on every page and the viewer's start screen:
+  "Works best in Chrome or Safari." In other browsers (Firefox, Samsung Internet, apps' built-in browsers like
+  Instagram) it says the camera may not work there, with small Open in Chrome (Android) / Copy link links
+  (`js/browser-notice.js`).
 - **Drafts, preview and publish**: changes on the team page (switches, colours, slider labels, reaction emoji,
   models, monument names and placement) are saved to a draft first. The draft bar at the top of the team page
   lists them, with **Preview the site** (opens any page with `?preview=draft`: a yellow bar shows you're previewing;
