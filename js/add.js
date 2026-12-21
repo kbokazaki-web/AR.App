@@ -304,7 +304,7 @@ $('submit').addEventListener('click', async () => {
     $('form-page').hidden = true;
     $('done-page').hidden = false;
     // Joining a discussion unlocks shrines (in the viewer's add sheet, the viewer shows the pop-up).
-    const firstUnlock = discussionId ? await unlockShrines({ celebrate: !EMBED }) : false;
+    const firstUnlock = discussionId ? await unlockShrines({ celebrate: !EMBED, discussionId }) : false;
     if (EMBED) {
       toViewer('added', { status, unlockedShrines: firstUnlock });
       $('done-view').textContent = discussionId ? 'Back to the relic' : 'Back to the monument';

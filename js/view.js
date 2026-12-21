@@ -1076,7 +1076,7 @@ window.addEventListener('message', (e) => {
   if (e.origin !== location.origin || !e.data?.type) return;
   if (e.data.type === 'memoryspace:added') {
     refresh();                                                  // the new light appears right away
-    if (e.data.unlockedShrines) celebrateShrines({ signedIn: Boolean(visit.user) });
+    if (e.data.unlockedShrines) celebrateShrines({ signedIn: Boolean(visit.user), discussionId: state.discussionId });
   }
   if (e.data.type === 'memoryspace:close') closeAddSheet();
 });
