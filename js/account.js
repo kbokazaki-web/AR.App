@@ -116,7 +116,7 @@ async function loadBadges() {
     picks.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     try {
       const now = await setMyBadge(rewardId);
-      status('points-status', now?.badge ? `You’re wearing ${now.badge}${now.badge_title ? ` ${now.badge_title}` : ''} on your discussion memories.` : 'No badge: your name shows on its own.', 'ok');
+      status('points-status', now?.badge ? `You’re wearing ${now.badge}${now.badge_title ? ` ${now.badge_title}` : ''} on your memories.` : 'No badge: your name shows on its own.', 'ok');
     } catch (err) { status('points-status', friendlyError(err), 'error'); }
     loadBadges();
   };

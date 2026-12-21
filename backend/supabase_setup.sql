@@ -441,7 +441,7 @@ grant select on public.statue to anon, authenticated;
 grant insert, update on public.statue to authenticated;
 grant usage on sequence public.statue_id_seq to authenticated;
 
--- The badge (a reward emoji) shown next to the poster's name on their discussion memories.
+-- The badge (a reward emoji) shown next to the poster's name on their memories.
 alter table public.memories add column if not exists badge text;
 alter table public.memories add column if not exists badge_title text;
 -- true: the title shows next to the emoji; false: tap the emoji to see it.
@@ -590,7 +590,7 @@ create table if not exists public.rewards (
   active        boolean not null default true,
   created_at    timestamptz not null default now()
 );
--- A reward can come with a badge: an emoji people can show next to their name on their discussion memories.
+-- A reward can come with a badge: an emoji people can show next to their name on their memories.
 alter table public.rewards add column if not exists badge text;
 alter table public.rewards add column if not exists badge_title text;   -- optional words shown with the emoji
 alter table public.rewards drop constraint if exists rewards_badge_check;
@@ -633,7 +633,7 @@ create policy "claims: read own" on public.reward_claims for select to authentic
   using (user_id = (select auth.uid()) or public.is_staff());
 
 -- Badges: claiming a reward that has a badge lets you wear it. You wear one at a time (or none);
--- it shows next to your name on your discussion memories (old and new).
+-- it shows next to your name on your memories (old and new).
 create table if not exists private.badge_choice (
   user_id   uuid primary key references auth.users (id) on delete cascade,
   reward_id bigint not null references public.rewards (id) on delete cascade
@@ -662,23 +662,23 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function private.my_badge_title(uuid) from public, anon, authenticated;
 
--- Puts someone's current badge on all their discussion memories.
+-- Puts someone's current badge on all their memories (main monuments, altars and shrines).
 create or replace function private.refresh_badges(p_user uuid)
 returns void
 language sql volatile security definer set search_path = '' as $$
   update public.memories set badge = private.my_badge(p_user), badge_title = private.my_badge_title(p_user),
          badge_title_inline = coalesce((select title_inline from private.badge_choice where user_id = p_user), true)
-   where user_id = p_user and discussion_id is not null
+   where user_id = p_user
      and (badge is distinct from private.my_badge(p_user) or badge_title is distinct from private.my_badge_title(p_user)
           or badge_title_inline is distinct from coalesce((select title_inline from private.badge_choice where user_id = p_user), true));
 $$;
 revoke all on function private.refresh_badges(uuid) from public, anon, authenticated;
 
--- New discussion memories get the poster's badge (and nobody can set someone else's).
+-- New memories get the poster's badge (and nobody can set someone else's).
 create or replace function private.memory_badge()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  new.badge := case when new.user_id is not null and new.discussion_id is not null then private.my_badge(new.user_id) end;
+  new.badge := case when new.user_id is not null then private.my_badge(new.user_id) end;
   new.badge_title := case when new.badge is not null then private.my_badge_title(new.user_id) end;
   new.badge_title_inline := coalesce((select title_inline from private.badge_choice where user_id = new.user_id), true);
   return new;
@@ -694,7 +694,7 @@ declare v_user uuid;
 begin
   if tg_op = 'DELETE' then
     for v_user in select user_id from private.badge_choice where reward_id = old.id loop
-      update public.memories set badge = null, badge_title = null where user_id = v_user and discussion_id is not null;
+      update public.memories set badge = null, badge_title = null where user_id = v_user;
     end loop;
     return old;
   end if;
@@ -712,6 +712,8 @@ create trigger reward_badge_changed after update on public.rewards for each row 
 drop trigger if exists reward_badge_deleted on public.rewards;
 create trigger reward_badge_deleted before delete on public.rewards for each row execute function private.reward_badge_changed();
 revoke all on function private.memory_badge() from public, anon, authenticated;
+-- Badges show on every memory of the wearer (monuments too): bring existing memories up to date.
+select private.refresh_badges(user_id) from private.badge_choice;
 revoke all on function private.reward_badge_changed() from public, anon, authenticated;
 
 -- Signed in: the badges you've earned (claimed rewards with a badge) and the one you wear.
