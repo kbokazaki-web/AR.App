@@ -1,4 +1,4 @@
-// "Works best in Chrome or Safari": a small, quiet line near the top of every page (under the
+// "Works best in Chrome or Safari on a tablet or phone": a small, quiet line near the top of every page (under the
 // Memory Space name, and on the viewer's start screen). In browsers where the camera, motion or AR
 // often don't work (Firefox, Samsung Internet, apps' built-in browsers like Instagram or Facebook)
 // the same line says so, in a slightly warmer colour, with small "Open in Chrome" / "Copy link" links.
@@ -32,12 +32,12 @@ function noteLine() {
   const p = document.createElement('p');
   p.className = `browser-note${recommendedBrowser ? '' : ' warn'}`;
   if (recommendedBrowser) {
-    p.textContent = 'Works best in Chrome or Safari.';
+    p.textContent = 'Works best in Chrome or Safari on a tablet or phone.';
     return p;
   }
   p.textContent = inApp
-    ? `Works best in ${best}: the camera may not work inside this app. `
-    : `Works best in ${best}: the camera may not work in this browser. `;
+    ? `Works best in ${best} on a tablet or phone: the camera may not work inside this app. `
+    : `Works best in ${best} on a tablet or phone: the camera may not work in this browser. `;
   if (isAndroid && !isChrome) {
     const open = document.createElement('a');
     open.textContent = 'Open in Chrome';

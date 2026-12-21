@@ -42,7 +42,7 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
   (`add.html?embed=1` in a frame), so a placed relic or the AR view stays exactly where it is; the new
   memory's light appears as soon as it's sent.
 - **Browser notice**: a small, quiet line under the Memory Space name on every page and the viewer's start screen:
-  "Works best in Chrome or Safari." In other browsers (Firefox, Samsung Internet, apps' built-in browsers like
+  "Works best in Chrome or Safari on a tablet or phone." In other browsers (Firefox, Samsung Internet, apps' built-in browsers like
   Instagram) it says the camera may not work there, with small Open in Chrome (Android) / Copy link links
   (`js/browser-notice.js`).
 - **Drafts, preview and publish**: changes on the team page (switches, colours, slider labels, reaction emoji,
