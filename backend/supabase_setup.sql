@@ -325,6 +325,14 @@ alter table public.site_settings add column if not exists altar_glow_after    in
 alter table public.site_settings drop constraint if exists site_settings_glow_after_check;
 alter table public.site_settings add constraint site_settings_glow_after_check
   check (monument_glow_after between 1 and 1000 and altar_glow_after between 1 and 1000);
+-- Connection points: for a visit (seen through the camera at a monument's or pinned shrine's spot),
+-- the bonus for adding a memory there, and how many days before a repeat visit counts again.
+alter table public.site_settings add column if not exists visit_points  integer not null default 10;
+alter table public.site_settings add column if not exists memory_points integer not null default 5;
+alter table public.site_settings add column if not exists revisit_days  integer not null default 7;
+alter table public.site_settings drop constraint if exists site_settings_points_check;
+alter table public.site_settings add constraint site_settings_points_check
+  check (visit_points between 1 and 1000 and memory_points between 1 and 1000 and revisit_days between 1 and 365);
 insert into public.site_settings (id) values (1) on conflict (id) do nothing;
 
 create or replace function private.settings()
@@ -529,6 +537,206 @@ drop policy if exists "reaction types: everyone reads" on public.reaction_types;
 drop policy if exists "reaction types: team changes"   on public.reaction_types;
 create policy "reaction types: everyone reads" on public.reaction_types for select using (true);
 create policy "reaction types: team changes"   on public.reaction_types for update to authenticated using (public.is_staff()) with check (public.is_staff());
+
+-- ---------------------------------------------------------------------------
+-- Connection points: signed-in visitors collect points for seeing a main monument or a pinned
+-- shrine through the camera at its spot (again every revisit_days days per place), and a bonus for
+-- adding a memory there (once a day per place). Rewards unlock at a points total; people claim them
+-- and the team marks them as given. Plain altars don't give points.
+-- ---------------------------------------------------------------------------
+create table if not exists public.point_events (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  kind       text not null check (kind in ('visit', 'memory')),
+  place_type text not null check (place_type in ('monument', 'shrine')),
+  place_id   bigint not null,
+  memory_id  bigint,
+  points     integer not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists point_events_user on public.point_events (user_id, created_at desc);
+create unique index if not exists point_events_memory on public.point_events (memory_id) where memory_id is not null;
+alter table public.point_events enable row level security;
+revoke all on public.point_events from anon, authenticated;
+grant select on public.point_events to authenticated;
+drop policy if exists "points: read own" on public.point_events;
+create policy "points: read own" on public.point_events for select to authenticated
+  using (user_id = (select auth.uid()) or public.is_staff());
+
+create table if not exists public.rewards (
+  id            bigint generated always as identity primary key,
+  title         text not null check (char_length(title) between 1 and 80),
+  description   text not null default '' check (char_length(description) <= 500),
+  points_needed integer not null check (points_needed between 1 and 100000),
+  active        boolean not null default true,
+  created_at    timestamptz not null default now()
+);
+alter table public.rewards enable row level security;
+revoke all on public.rewards from anon, authenticated;
+grant select on public.rewards to anon, authenticated;
+grant insert, update, delete on public.rewards to authenticated;
+grant usage on sequence public.rewards_id_seq to authenticated;
+drop policy if exists "rewards: everyone reads active" on public.rewards;
+drop policy if exists "rewards: team reads all" on public.rewards;
+drop policy if exists "rewards: team adds" on public.rewards;
+drop policy if exists "rewards: team changes" on public.rewards;
+drop policy if exists "rewards: team deletes" on public.rewards;
+create policy "rewards: everyone reads active" on public.rewards for select using (active);
+create policy "rewards: team reads all" on public.rewards for select to authenticated using (public.is_staff());
+create policy "rewards: team adds"    on public.rewards for insert to authenticated with check (public.is_staff());
+create policy "rewards: team changes" on public.rewards for update to authenticated using (public.is_staff()) with check (public.is_staff());
+create policy "rewards: team deletes" on public.rewards for delete to authenticated using (public.is_staff());
+
+create table if not exists public.reward_claims (
+  id         bigint generated always as identity primary key,
+  reward_id  bigint not null references public.rewards (id) on delete cascade,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  status     text not null default 'claimed' check (status in ('claimed', 'given')),
+  created_at timestamptz not null default now(),
+  given_at   timestamptz,
+  unique (reward_id, user_id)
+);
+alter table public.reward_claims enable row level security;
+revoke all on public.reward_claims from anon, authenticated;
+grant select on public.reward_claims to authenticated;
+drop policy if exists "claims: read own" on public.reward_claims;
+create policy "claims: read own" on public.reward_claims for select to authenticated
+  using (user_id = (select auth.uid()) or public.is_staff());
+
+create or replace function private.distance_m(lat1 double precision, lon1 double precision, lat2 double precision, lon2 double precision)
+returns double precision
+language sql immutable set search_path = '' as $$
+  select 2 * 6371000 * asin(sqrt(power(sin(radians(lat2 - lat1) / 2), 2)
+         + cos(radians(lat1)) * cos(radians(lat2)) * power(sin(radians(lon2 - lon1) / 2), 2)));
+$$;
+
+create or replace function private.is_shrine(p_discussion_id bigint)
+returns boolean
+language sql stable security definer set search_path = '' as $$
+  select (select count(*) from public.memories where discussion_id = p_discussion_id and status = 'approved')
+         >= (select pin_after_memories from public.site_settings where id = 1);
+$$;
+
+-- Signed in: a visit (called by the viewer after you've looked at it through the camera at its spot).
+create or replace function public.award_visit(
+  p_place_type text, p_place_id bigint, p_latitude double precision, p_longitude double precision,
+  p_accuracy double precision default null
+) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_set   public.site_settings := private.settings();
+  v_lat   double precision;
+  v_lng   double precision;
+  v_dist  double precision;
+  v_last  timestamptz;
+  v_total bigint;
+begin
+  if auth.uid() is null then raise exception 'Sign in to collect connection points.'; end if;
+  if p_place_type = 'monument' then
+    select latitude, longitude into v_lat, v_lng from public.statue
+     where id = p_place_id and mounted and latitude is not null and longitude is not null;
+    if v_lat is null then raise exception 'This monument isn’t placed anywhere right now.'; end if;
+  elsif p_place_type = 'shrine' then
+    select latitude, longitude into v_lat, v_lng from public.discussions
+     where id = p_place_id and status = 'approved' and latitude is not null and longitude is not null;
+    if v_lat is null or not private.is_shrine(p_place_id) then
+      raise exception 'Only shrines pinned to a spot give connection points.';
+    end if;
+  else
+    raise exception 'Only monuments and shrines give connection points.';
+  end if;
+  if p_latitude is null or p_longitude is null then raise exception 'Your location is needed for connection points.'; end if;
+
+  select coalesce(sum(points), 0) into v_total from public.point_events where user_id = auth.uid();
+  v_dist := private.distance_m(p_latitude, p_longitude, v_lat, v_lng);
+  if v_dist > 75 + least(coalesce(p_accuracy, 0), 50) then
+    return jsonb_build_object('awarded', false, 'reason', 'far', 'distance_m', round(v_dist), 'total', v_total);
+  end if;
+  select max(created_at) into v_last from public.point_events
+   where user_id = auth.uid() and kind = 'visit' and place_type = p_place_type and place_id = p_place_id;
+  if v_last is not null and v_last > now() - make_interval(days => v_set.revisit_days) then
+    return jsonb_build_object('awarded', false, 'reason', 'soon', 'next_at', v_last + make_interval(days => v_set.revisit_days), 'total', v_total);
+  end if;
+  insert into public.point_events (user_id, kind, place_type, place_id, points)
+  values (auth.uid(), 'visit', p_place_type, p_place_id, v_set.visit_points);
+  return jsonb_build_object('awarded', true, 'points', v_set.visit_points, 'total', v_total + v_set.visit_points,
+                            'next_at', now() + make_interval(days => v_set.revisit_days));
+end;
+$$;
+
+-- The bonus for a signed-in person's approved memory on a main monument or a shrine (once a day per place).
+create or replace function private.award_memory_points(p_memory_id bigint)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  m      public.memories;
+  v_type text;
+  v_id   bigint;
+begin
+  select * into m from public.memories where id = p_memory_id;
+  if not found or m.user_id is null or m.status <> 'approved' then return; end if;
+  if m.discussion_id is not null then
+    if not private.is_shrine(m.discussion_id) then return; end if;
+    v_type := 'shrine'; v_id := m.discussion_id;
+  elsif m.monument_id is not null then
+    v_type := 'monument'; v_id := m.monument_id;
+  else
+    return;
+  end if;
+  if exists (select 1 from public.point_events where user_id = m.user_id and kind = 'memory'
+             and place_type = v_type and place_id = v_id and created_at > now() - interval '1 day') then return; end if;
+  insert into public.point_events (user_id, kind, place_type, place_id, memory_id, points)
+  values (m.user_id, 'memory', v_type, v_id, p_memory_id, (select memory_points from public.site_settings where id = 1))
+  on conflict do nothing;
+end;
+$$;
+
+-- Signed in: claim a reward you've reached (the team then gives it to you and marks it given).
+create or replace function public.claim_reward(p_reward_id bigint)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_need  integer;
+  v_total bigint;
+begin
+  if auth.uid() is null then raise exception 'Sign in to claim rewards.'; end if;
+  select points_needed into v_need from public.rewards where id = p_reward_id and active;
+  if v_need is null then raise exception 'That reward isn’t available.'; end if;
+  select coalesce(sum(points), 0) into v_total from public.point_events where user_id = auth.uid();
+  if v_total < v_need then raise exception 'You need % connection points for this (you have %).', v_need, v_total; end if;
+  insert into public.reward_claims (reward_id, user_id) values (p_reward_id, auth.uid()) on conflict do nothing;
+end;
+$$;
+
+-- Team: claimed rewards, with who claimed them (their email, to get it to them) and their points.
+create or replace function public.team_reward_claims()
+returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.is_staff() then raise exception 'Only the team can do that.'; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', c.id, 'status', c.status, 'created_at', c.created_at, 'given_at', c.given_at,
+      'reward', r.title, 'points_needed', r.points_needed, 'email', u.email,
+      'total', (select coalesce(sum(points), 0) from public.point_events e where e.user_id = c.user_id))
+      order by (c.status = 'given'), c.created_at desc)
+    from public.reward_claims c join public.rewards r on r.id = c.reward_id join auth.users u on u.id = c.user_id), '[]'::jsonb);
+end;
+$$;
+
+create or replace function public.mark_reward_given(p_claim_id bigint, p_given boolean default true)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if not public.is_staff() then raise exception 'Only the team can do that.'; end if;
+  update public.reward_claims set status = case when p_given then 'given' else 'claimed' end,
+         given_at = case when p_given then now() end where id = p_claim_id;
+end;
+$$;
+
+revoke all on function private.distance_m(double precision, double precision, double precision, double precision) from public, anon, authenticated;
+revoke all on function private.is_shrine(bigint) from public, anon, authenticated;
+revoke all on function private.award_memory_points(bigint) from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Drafts: changes made on the team page (switches, colours, reaction emoji, models, monuments)
@@ -826,6 +1034,7 @@ begin
   insert into private.memory_posters (memory_id, ip_hash) values (v_id, v_hash);
   insert into private.post_log (ip_hash) values (v_hash);
 
+  if v_status = 'approved' then perform private.award_memory_points(v_id); end if;   -- connection points bonus
   return v_status;
 end;
 $$;
@@ -980,6 +1189,7 @@ begin
          review_reason = null,
          report_count  = 0
    where id = p_memory_id;
+  perform private.award_memory_points(p_memory_id);   -- connection points bonus (signed-in posters)
 end;
 $$;
 
@@ -1171,6 +1381,9 @@ begin
      or (p_latitude is not null and (p_latitude not between -90 and 90 or p_longitude not between -180 and 180)) then
     raise exception 'That location doesn’t look right.';
   end if;
+  if p_latitude is not null and private.pin_spot_problem(p_latitude, p_longitude) is not null then
+    raise exception 'TOO_CLOSE: %', private.pin_spot_problem(p_latitude, p_longitude);
+  end if;
 
   select strikes into v_strikes from public.poster_addresses where ip_hash = v_hash;
   v_strikes := coalesce(v_strikes, 0);
@@ -1314,6 +1527,33 @@ begin
 end;
 $$;
 
+-- A pinned discussion can't sit on top of a placed main monument (within 15 m) or another pinned
+-- discussion (within 5 m). Returns a message to show, or null when the spot is fine.
+create or replace function private.pin_spot_problem(p_latitude double precision, p_longitude double precision, p_discussion_id bigint default null)
+returns text
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_name text;
+  v_dist double precision;
+begin
+  select title, private.distance_m(p_latitude, p_longitude, latitude, longitude) into v_name, v_dist
+    from public.statue where mounted and latitude is not null
+   order by private.distance_m(p_latitude, p_longitude, latitude, longitude) limit 1;
+  if v_dist is not null and v_dist < 15 then
+    return format('This spot is %s m from the monument “%s”. Move at least 15 m away from it and try again.', round(v_dist), v_name);
+  end if;
+  v_dist := null;
+  select title, private.distance_m(p_latitude, p_longitude, latitude, longitude) into v_name, v_dist
+    from public.discussions where status = 'approved' and latitude is not null and id is distinct from p_discussion_id
+   order by private.distance_m(p_latitude, p_longitude, latitude, longitude) limit 1;
+  if v_dist is not null and v_dist < 5 then
+    return format('“%s” is already pinned %s m from here. Move at least 5 m away and try again.', v_name, round(v_dist));
+  end if;
+  return null;
+end;
+$$;
+revoke all on function private.pin_spot_problem(double precision, double precision, bigint) from public, anon, authenticated;
+
 -- Creators (signed in): pin your discussion to where you're standing, once it has enough memories
 -- (site setting pin_after_memories). Leave the location empty to unpin it.
 create or replace function public.pin_my_discussion(
@@ -1324,9 +1564,10 @@ create or replace function public.pin_my_discussion(
 ) returns void
 language plpgsql volatile security definer set search_path = '' as $$
 declare
-  v_disc  public.discussions;
-  v_count int;
-  v_set   public.site_settings := private.settings();
+  v_disc    public.discussions;
+  v_count   int;
+  v_problem text;
+  v_set     public.site_settings := private.settings();
 begin
   if auth.uid() is null then raise exception 'Sign in to pin your discussion.'; end if;
   select * into v_disc from public.discussions where id = p_discussion_id and user_id = auth.uid();
@@ -1344,6 +1585,8 @@ begin
   if p_longitude is null or p_latitude not between -90 and 90 or p_longitude not between -180 and 180 then
     raise exception 'That location doesn’t look right.';
   end if;
+  v_problem := private.pin_spot_problem(p_latitude, p_longitude, p_discussion_id);
+  if v_problem is not null then raise exception 'TOO_CLOSE: %', v_problem; end if;
   update public.discussions set latitude = p_latitude, longitude = p_longitude, indoor = coalesce(p_indoor, false)
    where id = p_discussion_id;
 end;
@@ -1422,6 +1665,10 @@ begin
     'public.add_memory(text, text, text, text, text, text, text, bigint, smallint, int)',
     'public.delete_monument(int)',
     'public.draft_set(text, text, jsonb)',
+    'public.award_visit(text, bigint, double precision, double precision, double precision)',
+    'public.claim_reward(bigint)',
+    'public.team_reward_claims()',
+    'public.mark_reward_given(bigint, boolean)',
     'public.pin_my_discussion(bigint, double precision, double precision, boolean)',
     'public.draft_publish()',
     'public.draft_discard()',
@@ -1463,6 +1710,10 @@ grant execute on function public.react_memory(bigint, text, text)              t
 grant execute on function public.my_reactions(bigint[], text)                  to anon, authenticated;
 grant execute on function public.delete_monument(int)                       to authenticated;
 grant execute on function public.draft_set(text, text, jsonb)               to authenticated;
+grant execute on function public.award_visit(text, bigint, double precision, double precision, double precision) to authenticated;
+grant execute on function public.claim_reward(bigint)                       to authenticated;
+grant execute on function public.team_reward_claims()                       to authenticated;
+grant execute on function public.mark_reward_given(bigint, boolean)         to authenticated;
 grant execute on function public.pin_my_discussion(bigint, double precision, double precision, boolean) to authenticated;
 grant execute on function public.draft_publish()                            to authenticated;
 grant execute on function public.draft_discard()                            to authenticated;

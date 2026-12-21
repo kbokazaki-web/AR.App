@@ -27,6 +27,13 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
   **shrine**: its own models (Shrine base, floating piece and memory object on the team page; otherwise the altar's,
   or a stand-in shrine), shown about 80 cm tall, switching over live. Only team members can pin a discussion when
   they make it; whoever started a shrine (signed in) can pin it from Your account, where they stand.
+- **Connection points**: signed-in visitors get points for looking at a main monument or a pinned shrine through
+  the camera at its spot (5 s on screen, within about 75 m; again every 7 days per place), and a bonus for adding a
+  memory there (once a day per place, once approved). Altars and unpinned shrines don't give points. Points,
+  rewards and history are on Your account. The team sets the amounts (Site settings › Connection points) and the
+  rewards (Connection points & rewards card: add/edit/hide rewards, mark claims as given).
+- **Pinning safely**: pinning shows a warning that everyone visiting the site can find that location, and a
+  discussion can't be pinned within 15 m of a placed main monument or 5 m of another pinned discussion.
 - **Memory counts** (team page › Site settings): how many memories the main monument needs to glow, altars and
   shrines need to glow, and a discussion needs to become a shrine. Changes go through the draft like everything else.
 - **Any 3D format**: models can be .glb, .gltf (single file), .fbx, .obj, .stl, .ply, .dae, .3mf or .usdz. GLB keeps

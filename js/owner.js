@@ -3,6 +3,7 @@
 import { supabase, emotionInfo, scaleInfo, fetchMonuments, createMonument, deleteMonument, monumentLinks, isConfigured, friendlyError, approveMemory, rejectMemory, restoreMemory, deleteMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset,
   fetchSettings, saveSetting, fetchScaleColors, setScaleColor, fetchReactionTypes, setReactionEmoji,
   setDraftOverlay, fetchDraft, draftCount, publishDraft, discardDraft, saveMonument, draftAssetChanges, undoAssetDraft,
+  fetchAllRewards, saveReward, deleteReward, fetchRewardClaims, markRewardGiven,
   approveDiscussion, rejectDiscussion, restoreDiscussion, deleteDiscussion, discussionLinks } from './backend.js';
 import { compassText, moveByMeters } from './geo.js';
 import { renderQrs } from './share.js';
@@ -652,15 +653,25 @@ async function loadSettings() {
     'Memories with a slider colour before a discussion’s altar or shrine glows.'));
   list.appendChild(numberRow(settings, 'pin_after_memories', 'Becomes a shrine after',
     'Memories a discussion needs to become a shrine (its own models). Whoever started it, signed in, can then pin it where they stand.'));
+  list.appendChild(el('h3', 'settings-group', 'Connection points'));
+  list.appendChild(numberRow(settings, 'visit_points', 'Points for a visit',
+    'For looking at a main monument or a pinned shrine through the camera at its spot (signed in).', 'points'));
+  list.appendChild(numberRow(settings, 'memory_points', 'Bonus for adding a memory',
+    'For a memory added at a main monument or a shrine (once a day per place, when it’s approved).', 'points'));
+  list.appendChild(numberRow(settings, 'revisit_days', 'Days before a repeat visit counts',
+    'Visiting the same place again earns points once this many days have passed.', 'days'));
 }
 const NUMBER_SETTINGS = {
   monument_glow_after: 'Main monument glows after',
   altar_glow_after: 'Altars and shrines glow after',
   pin_after_memories: 'Becomes a shrine after',
+  visit_points: 'Points for a visit',
+  memory_points: 'Bonus for adding a memory',
+  revisit_days: 'Days before a repeat visit counts',
 };
 
 /** A number setting (memories needed for something). */
-function numberRow(settings, key, label, help) {
+function numberRow(settings, key, label, help, unit = 'memories') {
   const row = el('label', 'switch-row');
   const text = el('span', 'grow');
   text.append(el('span', 'switch-label', label), el('span', 'small muted switch-help', help));
@@ -670,13 +681,13 @@ function numberRow(settings, key, label, help) {
   input.max = '1000';
   input.step = '1';
   input.className = 'number-setting';
-  input.value = String(settings[key] ?? (key === 'pin_after_memories' ? 10 : 5));
+  input.value = String(settings[key] ?? { pin_after_memories: 10, visit_points: 10, revisit_days: 7 }[key] ?? 5);
   input.addEventListener('change', async () => {
     const n = Math.round(Number(input.value));
     if (!(n >= 1 && n <= 1000)) { status('settings-status', 'Pick a whole number from 1 to 1,000.', 'error'); return; }
     input.value = String(n);
     status('settings-status', 'Saving...');
-    try { await saveSetting(key, n); status('settings-status', `${label}: ${n} memories. ${DRAFT_NOTE}`, 'ok'); }
+    try { await saveSetting(key, n); status('settings-status', `${label}: ${n} ${unit}. ${DRAFT_NOTE}`, 'ok'); }
     catch (err) { status('settings-status', friendlyError(err), 'error'); }
   });
   row.append(text, input);
@@ -979,6 +990,77 @@ $('create-invite').addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------------------
+// Connection points rewards (team): add, edit, switch off, delete; claims to mark as given
+// ---------------------------------------------------------------------------
+async function loadRewards() {
+  const list = $('rewards-team-list');
+  list.replaceChildren();
+  try {
+    const rewards = await fetchAllRewards();
+    if (!rewards.length) list.appendChild(el('p', 'small muted', 'No rewards yet. Add one below.'));
+    for (const r of rewards) {
+      const row = el('div', 'reward-edit');
+      const title = el('input'); title.type = 'text'; title.maxLength = 80; title.value = r.title; title.setAttribute('aria-label', 'Reward');
+      const desc = el('input'); desc.type = 'text'; desc.maxLength = 500; desc.value = r.description || ''; desc.placeholder = 'Details (optional)'; desc.setAttribute('aria-label', 'Details');
+      const pts = el('input'); pts.type = 'number'; pts.min = '1'; pts.max = '100000'; pts.value = String(r.points_needed); pts.className = 'number-setting'; pts.setAttribute('aria-label', 'Points needed');
+      const activeLabel = el('label', 'check small');
+      const active = el('input'); active.type = 'checkbox'; active.checked = r.active;
+      activeLabel.append(active, ' Available');
+      const save = el('button', 'primary', 'Save'); save.type = 'button';
+      const del = el('button', 'danger', 'Delete'); del.type = 'button';
+      save.addEventListener('click', async () => {
+        const n = Math.round(Number(pts.value));
+        if (!title.value.trim() || !(n >= 1)) { status('rewards-status', 'Give it a name and a number of points.', 'error'); return; }
+        try { await saveReward({ id: r.id, title: title.value.trim(), description: desc.value.trim(), points_needed: n, active: active.checked }); status('rewards-status', `Saved “${title.value.trim()}”.`, 'ok'); loadRewards(); }
+        catch (err) { status('rewards-status', friendlyError(err), 'error'); }
+      });
+      del.addEventListener('click', async () => {
+        if (!confirm(`Delete “${r.title}”? Claims for it are deleted too. To hide it instead, untick Available.`)) return;
+        try { await deleteReward(r.id); loadRewards(); } catch (err) { status('rewards-status', friendlyError(err), 'error'); }
+      });
+      const line = el('div', 'row');
+      line.append(pts, el('span', 'small muted', 'points'), activeLabel, save, del);
+      row.append(title, desc, line);
+      list.appendChild(row);
+    }
+  } catch (err) { status('rewards-status', friendlyError(err), 'error'); }
+  loadClaims();
+}
+
+$('rw-add').addEventListener('click', async () => {
+  const n = Math.round(Number($('rw-points').value));
+  if (!$('rw-title').value.trim() || !(n >= 1)) { status('rewards-status', 'Give it a name and a number of points.', 'error'); return; }
+  try {
+    await saveReward({ title: $('rw-title').value.trim(), description: $('rw-desc').value.trim(), points_needed: n });
+    $('rw-title').value = ''; $('rw-desc').value = '';
+    status('rewards-status', 'Reward added.', 'ok');
+    loadRewards();
+  } catch (err) { status('rewards-status', friendlyError(err), 'error'); }
+});
+
+async function loadClaims() {
+  const box = $('claims-list');
+  box.replaceChildren();
+  let claims = [];
+  try { claims = await fetchRewardClaims(); } catch (err) { status('rewards-status', friendlyError(err), 'error'); return; }
+  const open = claims.filter((c) => c.status === 'claimed').length;
+  $('claims-count').textContent = String(open);
+  $('claims-count').hidden = !open;
+  if (!claims.length) { box.appendChild(el('p', 'small muted', 'No claims yet.')); return; }
+  for (const c of claims) {
+    const row = el('div', 'memory-row');
+    const info = el('div', 'grow');
+    info.append(el('p', null, `${c.reward} → ${c.email}`),
+      el('p', 'small muted', `${c.total} points · claimed ${formatDate(c.created_at)}${c.given_at ? ` · given ${formatDate(c.given_at)}` : ''}`));
+    const b = el('button', c.status === 'given' ? null : 'primary', c.status === 'given' ? 'Undo' : 'Mark as given');
+    b.type = 'button';
+    b.addEventListener('click', () => act(b, () => markRewardGiven(c.id, c.status !== 'given')).then(loadClaims));
+    row.append(info, b);
+    box.appendChild(row);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Draft bar: what's waiting to be published, Preview, Publish, Discard
 // ---------------------------------------------------------------------------
 const SETTING_NAMES = () => Object.fromEntries(SETTING_GROUPS.flatMap(([, items]) => items.map(([k, label]) => [k, label])));
@@ -1061,6 +1143,7 @@ async function loadTools(user) {
   $('team-card').hidden = !isOwner;
   $('models-card').hidden = !isOwner;
   refreshDraftBar();
+  loadRewards();
   await loadEmotionColors();
   await Promise.all([loadReactionTypes(), loadScaleColors(), loadSettings()]);
 

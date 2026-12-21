@@ -3,6 +3,7 @@ import {
   isConfigured, friendlyError, currentUser, myRole, changePassword, signOut,
   fetchMyMemories, editMyMemory, deleteMyMemory, deleteMyAccount, photoUrl, fetchEmotions,
   fetchScaleColors, fetchMyDiscussions, deleteMyDiscussion, fetchSettings, fetchDiscussionCounts, pinMyDiscussion,
+  fetchMyPoints, claimReward,
 } from './backend.js';
 import { openReader, formatDate, el, feelingTag } from './reader.js';
 import { CONFIG } from './config.js';
@@ -45,6 +46,58 @@ async function loadMyDiscussions() {
   }
 }
 
+// Connection points: visits and memory bonuses at main monuments and pinned shrines; rewards.
+async function loadPoints() {
+  try {
+    const [p, settings] = await Promise.all([fetchMyPoints(), fetchSettings({ fresh: true })]);
+    if (!p) return;
+    $('points-total').textContent = `✨ ${p.total.toLocaleString()} ${p.total === 1 ? 'point' : 'points'}`;
+    $('points-how').textContent = `Collect ${settings.visit_points} points each time you look at a main monument or a pinned shrine through your camera at its spot (again every ${settings.revisit_days} ${settings.revisit_days === 1 ? 'day' : 'days'} per place), and ${settings.memory_points} bonus points for adding a memory there (once a day per place).`;
+    const list = $('rewards-list');
+    list.replaceChildren();
+    if (!p.rewards.length) list.appendChild(el('p', 'small muted', 'No rewards yet. The team will add some soon.'));
+    const claimed = Object.fromEntries(p.claims.map((c) => [c.reward_id, c.status]));
+    for (const r of p.rewards) {
+      const reached = p.total >= r.points_needed;
+      const row = el('div', `reward-row${reached ? '' : ' locked'}`);
+      const info = el('div', 'grow');
+      info.appendChild(el('p', null, `${reached ? '🎁' : '🔒'} ${r.title}`));
+      info.appendChild(el('p', 'small muted', `${r.points_needed.toLocaleString()} points${r.description ? ` · ${r.description}` : ''}`));
+      if (!reached) {
+        const bar = el('div', 'pin-progress');
+        const fill = el('span');
+        fill.style.width = `${Math.min(100, (p.total / r.points_needed) * 100)}%`;
+        bar.appendChild(fill);
+        info.appendChild(bar);
+      }
+      row.appendChild(info);
+      if (claimed[r.id] === 'given') row.appendChild(el('span', 'status-pill live', 'Received'));
+      else if (claimed[r.id]) row.appendChild(el('span', 'status-pill wait', 'Claimed'));
+      else if (reached) {
+        const b = el('button', 'primary', 'Claim');
+        b.type = 'button';
+        b.addEventListener('click', async () => {
+          b.disabled = true;
+          try { await claimReward(r.id); await loadPoints(); status('points-status', `Claimed “${r.title}”. The team will get it to you.`, 'ok'); }
+          catch (err) { status('points-status', friendlyError(err), 'error'); b.disabled = false; }
+        });
+        row.appendChild(b);
+      }
+      list.appendChild(row);
+    }
+    const history = $('points-history');
+    history.replaceChildren(...p.events.slice(0, 50).map((e) => {
+      const li = el('li');
+      const what = `${e.kind === 'visit' ? 'Visited' : 'Added a memory at'} a ${e.place_type === 'shrine' ? 'shrine' : 'monument'}`;
+      li.append(el('span', null, `${what} · ${formatDate(e.created_at)}`), el('strong', null, `+${e.points}`));
+      return li;
+    }));
+    if (!p.events.length) history.appendChild(el('li', 'muted', 'Nothing yet: visit a monument and look at it through your camera.'));
+  } catch (err) {
+    status('points-status', friendlyError(err), 'error');
+  }
+}
+
 /** Pinning your discussion: unlocked once it has enough memories; uses where you're standing. */
 function pinPanel(d, count, needed) {
   const box = el('div', 'pin-panel small');
@@ -71,6 +124,7 @@ function pinPanel(d, count, needed) {
   pin.type = 'button';
   pin.addEventListener('click', () => {
     if (!navigator.geolocation) { status('disc-status', 'This browser can’t share your location.', 'error'); return; }
+    if (!confirm('Everyone who visits the site will be able to find this spot. Is it a public place where anyone is welcome?')) return;
     pin.disabled = true;
     status('disc-status', 'Getting your location...');
     navigator.geolocation.getCurrentPosition(async ({ coords }) => {
@@ -96,7 +150,7 @@ function pinPanel(d, count, needed) {
     });
     row.appendChild(unpin);
   }
-  box.append(indoorLabel, row);
+  box.append(el('p', 'small pin-warning', '⚠ Everyone who visits the site will be able to find this location, so pick it wisely: a public place where anyone is welcome, never a home or private address. It must also be at least 15 m from a main monument.'), indoorLabel, row);
   return box;
 }
 
@@ -260,6 +314,7 @@ async function render() {
   try { scales = await fetchScaleColors(); } catch { scales = []; }
   loadMine();
   loadMyDiscussions();
+  loadPoints();
 }
 
 render();

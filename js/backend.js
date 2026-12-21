@@ -493,7 +493,7 @@ export async function undoAssetDraft(name) {
 // ---------------------------------------------------------------------------
 export const SETTINGS_DEFAULTS = {
   main_monument_visible: true, allow_main_memories: true, allow_discussions: true, allow_discussion_memories: true,
-  allow_pinning: true, allow_nearby_altars: true, allow_altar_resize: true, pin_after_memories: 10, monument_glow_after: 5, altar_glow_after: 5, allow_photos: true, allow_documents: true, allow_reactions: true,
+  allow_pinning: true, allow_nearby_altars: true, allow_altar_resize: true, pin_after_memories: 10, monument_glow_after: 5, altar_glow_after: 5, visit_points: 10, memory_points: 5, revisit_days: 7, allow_photos: true, allow_documents: true, allow_reactions: true,
   allow_signups: true, approve_photos: true, approve_discussions: false, approve_all_memories: false,
 };
 let settingsCache = null;
@@ -576,6 +576,65 @@ async function removePhotosOfDiscussion(id) {
   const { data } = await supabase.from('memories').select('image_path').eq('discussion_id', id).not('image_path', 'is', null);
   const paths = (data ?? []).map((r) => r.image_path).filter(Boolean);
   if (paths.length) await supabase.storage.from(PHOTO_BUCKET).remove(paths);
+}
+
+// ---------------------------------------------------------------------------
+// Connection points and rewards
+// ---------------------------------------------------------------------------
+/** Signed in: a visit to a main monument or pinned shrine, seen through the camera at its spot. */
+export async function awardVisit(placeType, placeId, { lat, lon, accuracy }) {
+  const { data, error } = await supabase.rpc('award_visit', {
+    p_place_type: placeType, p_place_id: placeId, p_latitude: lat, p_longitude: lon, p_accuracy: accuracy ?? null,
+  });
+  if (error) throw error;
+  return data;
+}
+
+/** Signed in: your points, history, the rewards and your claims. */
+export async function fetchMyPoints() {
+  const user = await currentUser();
+  if (!user) return null;
+  const [events, rewards, claims] = await Promise.all([
+    supabase.from('point_events').select('*').eq('user_id', user.id).order('created_at', { ascending: false }),
+    supabase.from('rewards').select('*').eq('active', true).order('points_needed'),
+    supabase.from('reward_claims').select('*').eq('user_id', user.id),
+  ]);
+  const err = events.error || rewards.error || claims.error;
+  if (err) throw err;
+  const list = events.data ?? [];
+  return { total: list.reduce((n, e) => n + e.points, 0), events: list, rewards: rewards.data ?? [], claims: claims.data ?? [] };
+}
+
+export async function claimReward(id) {
+  const { error } = await supabase.rpc('claim_reward', { p_reward_id: id });
+  if (error) throw error;
+}
+
+/** Team: every reward (active or not). */
+export async function fetchAllRewards() {
+  const { data, error } = await supabase.from('rewards').select('*').order('points_needed');
+  if (error) throw error;
+  return data ?? [];
+}
+export async function saveReward(reward) {
+  const row = { title: reward.title, description: reward.description || '', points_needed: reward.points_needed, active: reward.active !== false };
+  const { error } = reward.id
+    ? await supabase.from('rewards').update(row).eq('id', reward.id)
+    : await supabase.from('rewards').insert(row);
+  if (error) throw error;
+}
+export async function deleteReward(id) {
+  const { error } = await supabase.from('rewards').delete().eq('id', id);
+  if (error) throw error;
+}
+export async function fetchRewardClaims() {
+  const { data, error } = await supabase.rpc('team_reward_claims');
+  if (error) throw error;
+  return data ?? [];
+}
+export async function markRewardGiven(id, given = true) {
+  const { error } = await supabase.rpc('mark_reward_given', { p_claim_id: id, p_given: given });
+  if (error) throw error;
 }
 
 /**
@@ -708,7 +767,7 @@ export async function myReactions(memoryIds) {
 
 export function friendlyError(err) {
   const msg = (err && (err.message || err.error_description)) || String(err);
-  const coded = msg.match(/^(BLOCKED|RATE|TOO_LONG|CLOSED|NEEDS_SCALE):\s*(.*)$/);
+  const coded = msg.match(/^(BLOCKED|RATE|TOO_LONG|CLOSED|NEEDS_SCALE|TOO_CLOSE):\s*(.*)$/);
   if (coded) return coded[2];
   if (/Failed to fetch|NetworkError|network/i.test(msg)) return 'No connection. Check your internet and try again.';
   if (/exceeded the maximum allowed size|Payload too large|413/i.test(msg)) return 'That file is too big (the limit is 50 MB). Reduce polygons or texture sizes in Unreal and export again.';

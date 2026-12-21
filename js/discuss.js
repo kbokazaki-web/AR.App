@@ -121,6 +121,7 @@ $('d-topic').addEventListener('input', () => {
 $('d-pin').addEventListener('change', () => {
   pinned = null;
   $('d-indoor-wrap').hidden = !$('d-pin').checked;
+  $('d-pin-warning').hidden = !$('d-pin').checked;
   const note = $('d-pin-status');
   if (!$('d-pin').checked) { note.hidden = true; return; }
   note.hidden = false;
@@ -162,7 +163,7 @@ $('d-submit').addEventListener('click', async () => {
     $('start-open').hidden = false; $('start-blurb').hidden = false;
     ['d-title', 'd-topic'].forEach((id) => { $(id).value = ''; });
     $('d-pin').checked = false; $('d-consent').checked = false; pinned = null;
-    $('d-indoor-wrap').hidden = true; $('d-pin-status').hidden = true;
+    $('d-indoor-wrap').hidden = true; $('d-pin-status').hidden = true; $('d-pin-warning').hidden = true;
     if (result.status === 'approved') {
       await showShare({ id: result.id, title }, 'Your discussion is open. Share these so others can open the altar or add a memory.');
       loadList(await fetchSettings());

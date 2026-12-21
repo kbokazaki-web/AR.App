@@ -110,6 +110,26 @@
         </div>
       </div>
 
+      <div class="card" id="rewards-card">
+        <h2>Connection points &amp; rewards</h2>
+        <p class="small muted">Signed-in visitors collect connection points at main monuments and pinned shrines (the amounts are in Site settings › Connection points). Rewards unlock at a points total; people claim them on their account page and you mark them as given here. Changes to rewards are saved straight away.</p>
+        <h3>Rewards</h3>
+        <div id="rewards-team-list"></div>
+        <details class="mod-section" style="margin-top:10px">
+          <summary>+ Add a reward</summary>
+          <label for="rw-title">Reward</label>
+          <input type="text" id="rw-title" maxlength="80" placeholder="e.g. Memory Space sticker">
+          <label for="rw-desc">Details (optional)</label>
+          <input type="text" id="rw-desc" maxlength="500" placeholder="e.g. Pick it up at the front desk">
+          <label for="rw-points">Points needed</label>
+          <input type="number" id="rw-points" min="1" max="100000" step="1" value="50">
+          <button type="button" class="primary" id="rw-add" style="margin-top:10px">Add reward</button>
+        </details>
+        <h3>Claimed rewards <span class="badge" id="claims-count" hidden>0</span></h3>
+        <div id="claims-list"></div>
+        <div id="rewards-status" class="status" hidden></div>
+      </div>
+
       <div class="card" id="settings-card">
         <h2>Site settings</h2>
         <p class="small muted">Switch things on or off for everyone. Changes apply straight away (visitors see them on their next page load or within about 20 seconds in the viewer).</p>

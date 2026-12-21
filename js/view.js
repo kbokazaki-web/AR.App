@@ -13,7 +13,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { CONFIG } from './config.js';
 import {
   fetchMonuments, fetchMemories, isConfigured, reportMemory, fetchEmotions, emotionInfo, fetchSiteAssets, myRole,
-  fetchSettings, fetchDiscussion, fetchScaleColors, scaleInfo,
+  fetchSettings, fetchDiscussion, fetchScaleColors, scaleInfo, awardVisit, currentUser,
 } from './backend.js';
 import { offsetMeters, distanceMeters, bearingDegrees, compassText, formatDistance } from './geo.js';
 import { openShareSheet } from './share.js';
@@ -1050,6 +1050,67 @@ window.addEventListener('message', (e) => {
 });
 
 // ---------------------------------------------------------------------------
+// Connection points: signed-in visitors get points for looking at a main monument or a pinned shrine
+// through the camera at its spot (5 seconds in view). The server checks the place and the 7-day wait.
+// ---------------------------------------------------------------------------
+const visit = { seen: 0, asked: new Set(), user: undefined, busy: false };
+currentUser().then((u) => { visit.user = u; }).catch(() => { visit.user = null; });
+
+function visitPlace() {
+  if (!state.started || state.demo || state.placeMode !== 'spot' || !state.statue?.mounted) return null;
+  if (state.discussionId) return state.isShrine ? { type: 'shrine', id: state.discussionId } : null;
+  return { type: 'monument', id: state.statue.id };
+}
+
+function watchForVisit(dt) {
+  const place = visitPlace();
+  if (!place || visit.busy || !state.user || !monument.visible || !inView()) { visit.seen = 0; return; }
+  const key = `${place.type}:${place.id}`;
+  if (visit.asked.has(key)) return;
+  const d = distanceMeters(state.user.lat, state.user.lon, state.statue.latitude, state.statue.longitude);
+  if (d > 75 + Math.min(state.user.accuracy || 0, 50)) { visit.seen = 0; return; }
+  visit.seen += dt;
+  if (visit.seen < 5) return;
+  visit.asked.add(key);
+  if (!visit.user) {
+    showPointsToast('✨ Sign in to collect connection points for visiting.', 'login.html?next=account.html');
+    return;
+  }
+  visit.busy = true;
+  awardVisit(place.type, place.id, state.user)
+    .then((r) => {
+      if (r.awarded) showPointsToast(`✨ +${r.points} connection points · ${r.total} in all`, 'account.html#points');
+      else if (r.reason === 'soon') showPointsToast(`✨ Visit points again from ${new Date(r.next_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`, 'account.html#points');
+    })
+    .catch((err) => console.warn('Connection points', err))
+    .finally(() => { visit.busy = false; });
+}
+
+// Is the monument on screen (being looked at), not just nearby?
+const viewFrustum = new THREE.Frustum();
+const viewMatrix = new THREE.Matrix4();
+const viewBox = new THREE.Box3();
+function inView() {
+  const cam = state.xr ? renderer.xr.getCamera() : camera;
+  cam.updateMatrixWorld();
+  viewMatrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+  viewFrustum.setFromProjectionMatrix(viewMatrix);
+  viewBox.setFromObject(modelRoot);
+  return !viewBox.isEmpty() && viewFrustum.intersectsBox(viewBox);
+}
+
+function showPointsToast(text, href) {
+  const t = document.createElement('a');
+  t.className = 'points-toast';
+  t.textContent = text;
+  t.href = href;
+  t.target = state.xr ? '_self' : '_blank';
+  document.body.appendChild(t);
+  setTimeout(() => t.classList.add('gone'), 5000);
+  setTimeout(() => t.remove(), 5600);
+}
+
+// ---------------------------------------------------------------------------
 // Share: QR codes and links for this monument or discussion
 // ---------------------------------------------------------------------------
 function openShare() {
@@ -1904,6 +1965,7 @@ renderer.setAnimationLoop(() => {
     updateCameraPosition();
   }
 
+  watchForVisit(dt);
   mixer?.update(dt);
   for (const m of memoryMixers) m.update(dt);
 
@@ -1951,7 +2013,7 @@ if (!navigator.mediaDevices?.getUserMedia) {
   $('start-status').hidden = false;
 }
 // For testing: view.html?debug exposes the camera and GPS filter in the browser console.
-if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius, xr, placeMonument, monument, nodesRoot, moveMemories, raycaster, tapTargets, THREE, glowState, updateMonumentGlow, floating, altarSize, applyAltarSize, loadModelFile, swapModels, modelBounds: () => modelBounds };
+if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius, xr, placeMonument, monument, nodesRoot, moveMemories, raycaster, tapTargets, THREE, glowState, updateMonumentGlow, floating, altarSize, applyAltarSize, loadModelFile, swapModels, inView, modelBounds: () => modelBounds };
 
 loadModels();
 loadSound();
