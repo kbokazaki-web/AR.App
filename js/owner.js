@@ -7,7 +7,7 @@ import { supabase, emotionInfo, scaleInfo, fetchMonuments, createMonument, delet
   approveDiscussion, rejectDiscussion, restoreDiscussion, deleteDiscussion, discussionLinks } from './backend.js';
 import { compassText, moveByMeters } from './geo.js';
 import { renderQrs } from './share.js';
-import { openReader, closeReader, formatDate, el, emotionTag, feelingTag } from './reader.js';
+import { openReader, closeReader, formatDate, el, emotionTag, feelingTag, badgeTag } from './reader.js';
 
 const $ = (id) => document.getElementById(id);
 const L = window.L; // Leaflet (loaded by owner.html)
@@ -303,7 +303,14 @@ function memoryRow(memory, pending) {
     if (!memory.discussion_id) metaBits.unshift(`on “${monuments.find((x) => x.id === memory.monument_id)?.title || 'the monument'}”`);
     metaBits.push(`rejected ${formatDate(memory.rejected_at)}${memory.struck ? ' (gave a strike)' : ''}`);
   }
-  info.appendChild(el('p', 'small muted', metaBits.join(' · ')));
+  // The poster's name (or Anonymous), with their badge if they wear one.
+  const name = memory.author_name || 'Anonymous';
+  const at = metaBits.indexOf(name);
+  const metaLine = el('p', 'small muted');
+  metaLine.append(metaBits.slice(0, at + 1).join(' · '));
+  if (memory.badge) metaLine.append(' ', badgeTag(memory.badge, memory.badge_title, true));
+  if (at + 1 < metaBits.length) metaLine.append(` · ${metaBits.slice(at + 1).join(' · ')}`);
+  info.appendChild(metaLine);
   row.appendChild(info);
 
   const read = el('button', null, 'Read');

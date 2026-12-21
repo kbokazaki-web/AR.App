@@ -138,8 +138,9 @@ async function loadBadges() {
   $('badge-inline').checked = inline;
   $('badge-preview').replaceChildren();
   if (worn) {
-    $('badge-preview').append('Looks like: by Your name ', badgeTag(worn.badge, worn.badge_title, inline));
-    if (worn.badge_title && !inline) $('badge-preview').append(' (tap it)');
+    $('badge-preview').append('Looks like: by Your name ', badgeTag(worn.badge, worn.badge_title, inline),
+      ', or Anonymous ', badgeTag(worn.badge, worn.badge_title, inline), ' if you leave your name blank.');
+    if (worn.badge_title && !inline) $('badge-preview').append(' Tap the emoji to see the title.');
   }
 }
 
