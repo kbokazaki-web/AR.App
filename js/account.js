@@ -52,12 +52,16 @@ async function loadPoints() {
   try {
     const [p, settings] = await Promise.all([fetchMyPoints(), fetchSettings({ fresh: true })]);
     if (!p) return;
-    $('points-total').textContent = `✨ ${p.total.toLocaleString()} ${p.total === 1 ? 'point' : 'points'}`;
+    $('points-total').textContent = `✨ ${p.total.toLocaleString()} ${p.total === 1 ? 'point' : 'points'} to spend`;
+    $('points-earned').textContent = p.earned.toLocaleString();
+    $('points-spent').textContent = p.spent.toLocaleString();
+    $('points-left').textContent = p.total.toLocaleString();
+    $('points-summary').hidden = false;
     $('points-how').textContent = `Collect ${settings.visit_points} points each time you look at a main monument or a pinned shrine through your camera at its spot (again every ${settings.revisit_days} ${settings.revisit_days === 1 ? 'day' : 'days'} per place), ${settings.memory_points} bonus points for adding a memory while you’re there (once a day per place), and ${settings.reaction_points} ${settings.reaction_points === 1 ? 'point' : 'points'} for each of someone else’s memories you react to (up to ${settings.max_reaction_points_day} reaction points a day).`;
     const list = $('rewards-list');
     list.replaceChildren();
     if (!p.rewards.length) list.appendChild(el('p', 'small muted', 'No rewards yet. The team will add some soon.'));
-    const claimed = Object.fromEntries(p.claims.map((c) => [c.reward_id, c.status]));
+    const claimed = Object.fromEntries(p.claims.map((c) => [c.reward_id, c]));
     for (const r of p.rewards) {
       const reached = p.total >= r.points_needed;
       const row = el('div', `reward-row${reached ? '' : ' locked'}`);
@@ -72,18 +76,18 @@ async function loadPoints() {
         info.appendChild(bar);
       }
       row.appendChild(info);
-      if (claimed[r.id] === 'given') row.appendChild(el('span', 'status-pill live', 'Received'));
-      else if (claimed[r.id]) row.appendChild(el('span', 'status-pill wait', 'Claimed'));
+      if (claimed[r.id]) row.appendChild(el('span', 'status-pill live', 'Yours ✓'));
       else if (reached) {
-        const b = el('button', 'primary', 'Claim');
+        const b = el('button', 'primary', `Claim · ${r.points_needed.toLocaleString()}`);
         b.type = 'button';
         b.addEventListener('click', async () => {
+          if (!confirm(`Spend ${r.points_needed.toLocaleString()} points on “${r.title}”? You’ll have ${(p.total - r.points_needed).toLocaleString()} left.`)) return;
           b.disabled = true;
           try {
             await claimReward(r.id); await loadPoints();
             status('points-status', r.badge
-              ? `Claimed “${r.title}”: your badge ${r.badge}${r.badge_title ? ` ${r.badge_title}` : ''} is ready. Pick which badge to wear above.`
-              : `Claimed “${r.title}”. The team will get it to you.`, 'ok');
+              ? `“${r.title}” is yours (${r.points_needed.toLocaleString()} points spent): your badge ${r.badge}${r.badge_title ? ` ${r.badge_title}` : ''} is ready. Pick which badge to wear above.`
+              : `“${r.title}” is yours (${r.points_needed.toLocaleString()} points spent).`, 'ok');
           }
           catch (err) { status('points-status', friendlyError(err), 'error'); b.disabled = false; }
         });
@@ -93,11 +97,21 @@ async function loadPoints() {
     }
     loadBadges();
     const history = $('points-history');
-    history.replaceChildren(...p.events.slice(0, 50).map((e) => {
-      const li = el('li');
-      const where = e.place_type === 'shrine' ? 'shrine' : 'monument';
-      const what = e.kind === 'visit' ? `Visited a ${where}` : e.kind === 'reaction' ? `Reacted to a memory at a ${where}` : `Added a memory at a ${where}, in person`;
-      li.append(el('span', null, `${what} · ${formatDate(e.created_at)}`), el('strong', null, `+${e.points}`));
+    // Earned and spent, newest first.
+    const titles = Object.fromEntries(p.rewards.map((r) => [r.id, r.title]));
+    const lines = [
+      ...p.events.map((e) => {
+        const where = e.place_type === 'shrine' ? 'shrine' : 'monument';
+        const what = e.kind === 'visit' ? `Visited a ${where}` : e.kind === 'reaction' ? `Reacted to a memory at a ${where}` : `Added a memory at a ${where}, in person`;
+        return { at: e.created_at, what, points: `+${e.points}`, cls: null };
+      }),
+      ...p.claims.filter((c) => c.points_spent).map((c) => ({
+        at: c.created_at, what: `Spent on “${titles[c.reward_id] || 'a reward'}”`, points: `−${c.points_spent}`, cls: 'spent',
+      })),
+    ].sort((x, y) => (y.at || '').localeCompare(x.at || '')).slice(0, 60);
+    history.replaceChildren(...lines.map((l) => {
+      const li = el('li', l.cls);
+      li.append(el('span', null, `${l.what} · ${formatDate(l.at)}`), el('strong', null, l.points));
       return li;
     }));
     if (!p.events.length) history.appendChild(el('li', 'muted', 'Nothing yet: visit a monument and look at it through your camera.'));

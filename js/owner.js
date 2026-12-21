@@ -1169,21 +1169,16 @@ async function loadClaims() {
   box.replaceChildren();
   let claims = [];
   try { claims = await fetchRewardClaims(); } catch (err) { status('rewards-status', friendlyError(err), 'error'); return; }
-  const open = claims.filter((c) => c.status === 'claimed').length;
-  $('claims-count').textContent = String(open);
-  $('claims-count').hidden = !open;
-  tabCounts.rewards = open;
-  updateTabBadges();
+  // Claims don't need approval: this is a record of who claimed what (to hand over any physical rewards).
+  $('claims-count').textContent = String(claims.length);
+  $('claims-count').hidden = !claims.length;
   if (!claims.length) { box.appendChild(el('p', 'small muted', 'No claims yet.')); return; }
   for (const c of claims) {
     const row = el('div', 'memory-row');
     const info = el('div', 'grow');
     info.append(el('p', null, `${c.reward} → ${c.email}`),
-      el('p', 'small muted', `${c.total} points · claimed ${formatDate(c.created_at)}${c.given_at ? ` · given ${formatDate(c.given_at)}` : ''}`));
-    const b = el('button', c.status === 'given' ? null : 'primary', c.status === 'given' ? 'Undo' : 'Mark as given');
-    b.type = 'button';
-    b.addEventListener('click', () => act(b, () => markRewardGiven(c.id, c.status !== 'given')).then(loadClaims));
-    row.append(info, b);
+      el('p', 'small muted', `${c.points_spent ? `spent ${c.points_spent} points` : 'claimed before points were spent'} · ${formatDate(c.created_at)} · ${c.total} left to spend`));
+    row.append(info);
     box.appendChild(row);
   }
 }

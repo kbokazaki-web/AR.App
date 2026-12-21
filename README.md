@@ -41,6 +41,9 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
   account. The team sets every amount — visit, memory bonus, reaction, days before a repeat visit, and the daily
   reaction maximum — in Site settings › Connection points (as a draft, then Publish), and the rewards in the
   Connection points & rewards card (add/edit/hide rewards, mark claims as given).
+- **Spending points**: claiming a reward spends its points and is instant (no team approval). Your account shows
+  points left to spend, plus earned in total and spent on rewards; the history lists spending too. The team page's
+  Claimed rewards is a record of who claimed what, to hand over anything physical.
 - **Badges**: a reward can come with a badge, an emoji with an optional title such as “🦊 Trailblazer” (team page › rewards). Claiming it lets people wear it next
   to their name on all their memories (monuments, altars and shrines), old and new (the first badge is worn straight away). On Your account
   they pick which badge to wear, or none, and whether its title shows next to the emoji or only when someone taps it. Changing or deleting a reward updates its badge everywhere.

@@ -1111,7 +1111,7 @@ function watchForVisit(dt) {
   visit.busy = true;
   awardVisit(place.type, place.id, state.user)
     .then((r) => {
-      if (r.awarded) showPointsToast(`✨ +${r.points} connection points · ${r.total} in all`, 'account.html#points');
+      if (r.awarded) showPointsToast(`✨ +${r.points} connection points · ${r.total} to spend`, 'account.html#points');
       else if (r.reason === 'soon') showPointsToast(`✨ Visit points again from ${new Date(r.next_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`, 'account.html#points');
     })
     .catch((err) => console.warn('Connection points', err))

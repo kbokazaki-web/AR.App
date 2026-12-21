@@ -634,7 +634,10 @@ export async function fetchMyPoints() {
   const err = events.error || rewards.error || claims.error;
   if (err) throw err;
   const list = events.data ?? [];
-  return { total: list.reduce((n, e) => n + e.points, 0), events: list, rewards: rewards.data ?? [], claims: claims.data ?? [] };
+  const earned = list.reduce((n, e) => n + e.points, 0);
+  const spent = (claims.data ?? []).reduce((n, c) => n + (c.points_spent || 0), 0);
+  // total: points left to spend (earned minus spent on rewards).
+  return { earned, spent, total: earned - spent, events: list, rewards: rewards.data ?? [], claims: claims.data ?? [] };
 }
 
 /**

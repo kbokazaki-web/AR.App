@@ -637,6 +637,11 @@ create table if not exists public.reward_claims (
   given_at   timestamptz,
   unique (reward_id, user_id)
 );
+-- Claiming spends the reward's points (recorded here, so later price changes don't affect it).
+-- Claims are complete straight away: no team approval.
+alter table public.reward_claims add column if not exists points_spent integer not null default 0;
+update public.reward_claims set status = 'given', given_at = coalesce(given_at, created_at) where status = 'claimed';
+alter table public.reward_claims alter column status set default 'given';
 alter table public.reward_claims enable row level security;
 revoke all on public.reward_claims from anon, authenticated;
 grant select on public.reward_claims to authenticated;
@@ -906,7 +911,7 @@ begin
   end if;
   if p_latitude is null or p_longitude is null then raise exception 'Your location is needed for connection points.'; end if;
 
-  select coalesce(sum(points), 0) into v_total from public.point_events where user_id = auth.uid();
+  v_total := private.points_left(auth.uid());
   v_dist := private.distance_m(p_latitude, p_longitude, v_lat, v_lng);
   if v_dist > 75 + least(coalesce(p_accuracy, 0), 50) then
     return jsonb_build_object('awarded', false, 'reason', 'far', 'distance_m', round(v_dist), 'total', v_total);
@@ -971,9 +976,9 @@ begin
     return jsonb_build_object('in_person', false);
   end if;
   update public.memories set in_person = true where id = m.id;
-  select coalesce(sum(points), 0) into v_before from public.point_events where user_id = auth.uid();
+  v_before := private.points_left(auth.uid());
   perform private.award_memory_points(m.id);
-  select coalesce(sum(points), 0) into v_after from public.point_events where user_id = auth.uid();
+  v_after := private.points_left(auth.uid());
   return jsonb_build_object('in_person', true, 'points', v_after - v_before, 'pending', m.status <> 'approved', 'total', v_after);
 end;
 $$;
@@ -1005,7 +1010,16 @@ end;
 $$;
 revoke all on function private.award_reaction_points(bigint) from public, anon, authenticated;
 
--- Signed in: claim a reward you've reached (the team then gives it to you and marks it given).
+-- Points: earned (all point events), spent (on rewards) and what's left to spend.
+create or replace function private.points_left(p_user uuid)
+returns bigint
+language sql stable security definer set search_path = '' as $$
+  select coalesce((select sum(points) from public.point_events where user_id = p_user), 0)
+       - coalesce((select sum(points_spent) from public.reward_claims where user_id = p_user), 0);
+$$;
+revoke all on function private.points_left(uuid) from public, anon, authenticated;
+
+-- Signed in: claim a reward. It spends its points and is yours straight away (no approval).
 create or replace function public.claim_reward(p_reward_id bigint)
 returns void
 language plpgsql volatile security definer set search_path = '' as $$
@@ -1016,9 +1030,13 @@ begin
   if auth.uid() is null then raise exception 'Sign in to claim rewards.'; end if;
   select points_needed into v_need from public.rewards where id = p_reward_id and active;
   if v_need is null then raise exception 'That reward isn’t available.'; end if;
-  select coalesce(sum(points), 0) into v_total from public.point_events where user_id = auth.uid();
-  if v_total < v_need then raise exception 'You need % connection points for this (you have %).', v_need, v_total; end if;
-  insert into public.reward_claims (reward_id, user_id) values (p_reward_id, auth.uid()) on conflict do nothing;
+  if exists (select 1 from public.reward_claims where reward_id = p_reward_id and user_id = auth.uid()) then
+    raise exception 'You already have this reward.';
+  end if;
+  v_total := private.points_left(auth.uid());
+  if v_total < v_need then raise exception 'You need % connection points to spend on this (you have %).', v_need, v_total; end if;
+  insert into public.reward_claims (reward_id, user_id, status, given_at, points_spent)
+  values (p_reward_id, auth.uid(), 'given', now(), v_need);
   -- A badge reward: wear it straight away if you aren't wearing one.
   if (select badge from public.rewards where id = p_reward_id) is not null
      and not exists (select 1 from private.badge_choice where user_id = auth.uid()) then
@@ -1037,9 +1055,9 @@ begin
   return coalesce((
     select jsonb_agg(jsonb_build_object(
       'id', c.id, 'status', c.status, 'created_at', c.created_at, 'given_at', c.given_at,
-      'reward', r.title, 'points_needed', r.points_needed, 'email', u.email,
-      'total', (select coalesce(sum(points), 0) from public.point_events e where e.user_id = c.user_id))
-      order by (c.status = 'given'), c.created_at desc)
+      'reward', r.title, 'points_needed', r.points_needed, 'points_spent', c.points_spent, 'email', u.email,
+      'total', private.points_left(c.user_id))
+      order by c.created_at desc)
     from public.reward_claims c join public.rewards r on r.id = c.reward_id join auth.users u on u.id = c.user_id), '[]'::jsonb);
 end;
 $$;

@@ -364,3 +364,11 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 /* Monuments page */
 .monument-card .monument-place { margin: 0 0 4px; font-weight: 600; color: var(--accent, #ffcf6b); }
 .monument-card.not-mounted { opacity: .7; border-style: dashed; }
+
+/* Points: earned / spent / left */
+.points-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 12px; }
+.points-summary > div { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 12px;
+  background: rgba(255,255,255,.04); border: 1px solid var(--line, #2f323c); text-align: center; }
+.points-summary strong { font-size: 1.15rem; }
+.points-summary > div:last-child strong { color: var(--accent, #ffcf6b); }
+.points-history li.spent strong { color: var(--muted, #a6a3ab); }
