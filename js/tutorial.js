@@ -1,240 +1,310 @@
-// "How it works": a short step-by-step tour for new visitors. Opens by itself on the first visit
-// to the home page, and from any "How it works" button (data-tutorial) on the site.
-// Words live in STEPS below, so they're easy to change.
+// "How it works": a guided walkthrough on the real pages. A circle highlights each button or area,
+// with a short note next to it. On someone's first visit to the home page a pop-up asks whether
+// they'd like the tour. It carries on from page to page: home → monument viewer → add a memory →
+// discussions. Any "How it works" link or ? button (data-tutorial) starts the tour for that page.
+// Words live in TOURS below, so they're easy to change.
 
 const SEEN_KEY = 'memoryspace.tutorialSeen';
+const CONTINUE_KEY = 'memoryspace.tourContinue';
+const page = (location.pathname.split('/').pop() || 'index.html').replace(/\.html$/, '') || 'index';
+const isDiscussionView = new URLSearchParams(location.search).has('d');
 
-const STEPS = [
-  {
-    kicker: 'Welcome',
-    title: 'This is Memory Space',
-    text: 'A third space to connect with others: not home, not work, but a shared place where people leave memories and feelings for each other to find.',
-    art: 'welcome',
-  },
-  {
-    kicker: 'The main monument',
-    title: 'Remember important events together',
-    text: 'The main monument stands at a real place. Go there and look through your phone’s camera to see it. It holds the memories people leave about the moments that matter.',
-    tip: 'Tap “See the monument”. Not there? Use the preview to look at it from anywhere.',
-    art: 'monument',
-  },
-  {
-    kicker: 'Leave a memory',
-    title: 'Add your story',
-    text: 'Write a memory (or bring it from a document), add a photo if you like, and pick how it makes you feel. It joins the monument as a glowing light that drifts around it like a firefly, in the colour of its feeling.',
-    tip: 'Scanning a monument’s QR code takes you straight to adding a memory.',
-    art: 'memory',
-  },
-  {
-    kicker: 'Read and react',
-    title: 'Tap a light to read it',
-    text: 'Every firefly is someone’s memory. Tap one to read it, then react with ❤️ 🫂 😢 🤯 or 😓. The memories with the most reactions shine brighter.',
-    art: 'react',
-  },
-  {
-    kicker: 'The glow',
-    title: 'Feelings light it up',
-    text: 'Once more than 4 memories share their feelings, the monument glows in the colour people feel most, and the piece floating at its top rises higher with each one.',
-    art: 'glow',
-  },
-  {
-    kicker: 'Discussions',
-    title: 'Create a discussion with a relic',
-    text: 'Start a discussion about any topic and it becomes a small relic: open it on a table near you, or pin it to a spot. People tap the relic to see the topic, then add a memory and slide to show how they feel, from very positive to very negative.',
-    tip: 'Make one from “Discussions”, then share its QR code so others can join in.',
-    art: 'relic',
-  },
-  {
-    kicker: 'Share and keep',
-    title: 'Bring others in',
-    text: 'Use Share to send a link or save a QR code to print. Create an account if you want to edit or delete your memories later; it’s optional.',
-    tip: 'Be kind. The team reviews reports, and anything hurtful is removed.',
-    art: 'share',
-  },
-];
+const $ = (sel) => document.querySelector(sel);
+const visible = (el) => Boolean(el) && !el.closest('[hidden]') && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Small drawings for each step (SVG, coloured with the site's palette).
-const FIREFLIES = (n, cx, cy, r) => Array.from({ length: n }, (_, i) => {
-  const a = (i / n) * Math.PI * 2 + 0.4;
-  const colors = ['#ff6b9a', '#6bb6ff', '#ffd36b', '#8ce99a', '#c8a7ff', '#ff9f5a'];
-  const x = cx + Math.cos(a) * r;
-  const y = cy + Math.sin(a) * r * 0.45;
-  return `<g class="tut-fly" style="animation-delay:${(i * 0.7).toFixed(1)}s">
-    <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9" fill="${colors[i % colors.length]}" opacity=".25"/>
-    <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${colors[i % colors.length]}"/></g>`;
-}).join('');
+// Each step: target (CSS selector, or a function returning a box {x, y, w, h}), title, text,
+// shape ('circle' | 'box'), before (run first, e.g. open the preview). Steps whose target isn't
+// on screen are skipped. `next`: the page the tour carries on to.
+const TOURS = {
+  index: {
+    label: 'Home',
+    steps: [
+      { target: 'h1', shape: 'box', title: 'Welcome to Memory Space',
+        text: 'A third space to connect with others: a shared place where people leave memories and feelings for each other to find.' },
+      { target: 'a[href="view.html"]', title: 'The main monument',
+        text: 'This is the main monument, used to remember important events. Tap here to see it through your camera at its spot, or preview it from anywhere.' },
+      { target: 'a[href="add.html"]', title: 'Leave a memory',
+        text: 'Write a memory (or bring it from a document), add a photo if you like, and pick how it made you feel.' },
+      { target: 'a[href="discuss.html"]', title: 'Discussions',
+        text: 'Start a discussion about any topic with a relic: a small altar people can open on a table or find at a pinned spot.' },
+      { target: '#signin-card', shape: 'box', title: 'Your account (optional)',
+        text: 'Create an account if you’d like to edit or delete your memories later. You don’t need one to take part.' },
+    ],
+    next: { href: 'view.html', label: 'Next: the monument' },
+  },
 
-const MONUMENT = (cx, base, scale = 1, glow = '') => `
-  <g transform="translate(${cx} ${base}) scale(${scale})">
-    ${glow ? `<ellipse cx="0" cy="-70" rx="70" ry="80" fill="url(#tutGlow)" class="tut-pulse"/>` : ''}
-    <ellipse cx="0" cy="0" rx="40" ry="8" fill="#000" opacity=".35"/>
-    <path d="M-34 0 L-28 -26 L28 -26 L34 0 Z" fill="#d8d2c6"/>
-    <rect x="-28" y="-30" width="56" height="6" rx="2" fill="#efe9dd"/>
-    <g class="tut-float">
-      <path d="M0 -112 L18 -82 L0 -52 L-18 -82 Z" fill="${glow || '#ffe7b0'}" opacity=".95"/>
-      <path d="M0 -112 L18 -82 L0 -82 Z" fill="#fff" opacity=".35"/>
-    </g>
-  </g>`;
+  view: {
+    label: 'The monument',
+    steps: [
+      { target: '#start-heading', shape: 'box', title: 'The main monument',
+        text: 'This is the main monument, used to remember important events. Every memory people leave floats around it.' },
+      { target: '#start-monuments', shape: 'box', title: 'More than one monument',
+        text: 'There can be several. The nearest one is chosen for you; tap another to switch.' },
+      { target: '#start-button', title: 'At the monument?',
+        text: 'Tap here when you’re at its spot. Your phone’s camera shows the monument standing there.' },
+      { target: '#demo-button', title: 'Not there?',
+        text: 'Preview it from anywhere. Tap Next and we’ll open the preview.' },
+      { before: openPreview, target: () => centreBox(0.62), title: 'Memories are lights',
+        text: 'Each coloured light drifting around is someone’s memory, in the colour of its feeling. Tap one to read it and react with ❤️ 🫂 😢 🤯 😓.' },
+      { target: () => centreBox(0.45, -0.1), title: 'The glow',
+        text: 'When more than 4 memories share their feelings, the monument glows in the colour people feel most, and its floating top piece rises.' },
+      { target: '#list-button', title: 'All memories', text: 'See every memory on the monument as a list.' },
+      { target: '#hud-add', title: 'Add yours', text: 'Leave your own memory on this monument.' },
+      { target: '#share-button', title: 'Share', text: 'Send a link or save a QR code so others can find the monument.' },
+      { target: '#fullscreen-button', title: 'Full screen', text: 'Hide everything except the monument.' },
+      { target: '#help-button', title: 'Need this again?', text: 'Tap ? any time to replay this tour.' },
+    ],
+    next: { href: 'add.html', label: 'Next: add a memory' },
+  },
 
-const PHONE = (inner) => `
-  <rect x="96" y="14" width="128" height="152" rx="16" fill="#22252e" stroke="#2f323c" stroke-width="3"/>
-  <rect x="104" y="24" width="112" height="132" rx="9" fill="#0f1014"/>
-  ${inner}`;
+  // A discussion's relic in the viewer (view.html?d=…).
+  viewRelic: {
+    label: 'A relic',
+    steps: [
+      { target: '#start-discussion', shape: 'box', title: 'A relic',
+        text: 'Each discussion is a small relic with a topic. Tap the relic to read its topic.' },
+      { target: '#nearby-button', title: 'Put it on a table',
+        text: 'Open the relic on a table or the floor in front of you, anywhere.' },
+      { target: '#start-button', title: 'At its spot', text: 'If it’s pinned to a place, see it standing there.' },
+      { target: '#demo-button', title: 'Preview', text: 'Or look at it from anywhere.' },
+      { target: '#start-share', title: 'Bring others in', text: 'Share the relic’s link or QR code so people can join the discussion.' },
+    ],
+  },
 
-const ART = {
-  welcome: `
-    ${MONUMENT(160, 150, 0.95)}
-    ${FIREFLIES(6, 160, 95, 92)}
-    <g fill="#f2efe9" opacity=".9">
-      <circle cx="58" cy="132" r="9"/><rect x="50" y="143" width="16" height="24" rx="7"/>
-      <circle cx="262" cy="132" r="9"/><rect x="254" y="143" width="16" height="24" rx="7"/>
-    </g>`,
-  monument: PHONE(`
-    <rect x="104" y="118" width="112" height="38" fill="#1c2a22"/>
-    ${MONUMENT(160, 140, 0.62)}
-    <path d="M150 40 h20 M160 30 v20" stroke="#ffcf6b" stroke-width="2" opacity=".6"/>`)
-    + `<circle cx="56" cy="70" r="16" fill="none" stroke="#ffcf6b" stroke-width="3"/>
-       <path d="M56 86 L56 104 M44 98 L56 108 L68 98" stroke="#ffcf6b" stroke-width="3" fill="none" stroke-linecap="round"/>
-       <text x="56" y="128" text-anchor="middle" font-size="11" fill="#a6a3ab">at its spot</text>`,
-  memory: `
-    <rect x="40" y="30" width="130" height="120" rx="14" fill="#22252e"/>
-    <rect x="54" y="46" width="70" height="8" rx="4" fill="#f2efe9" opacity=".8"/>
-    <rect x="54" y="64" width="100" height="6" rx="3" fill="#a6a3ab"/>
-    <rect x="54" y="78" width="88" height="6" rx="3" fill="#a6a3ab"/>
-    <g>${['#ffd36b', '#ff6b9a', '#6bb6ff', '#8ce99a'].map((c, i) => `<circle cx="${62 + i * 22}" cy="112" r="8" fill="${c}"${i === 1 ? ' stroke="#fff" stroke-width="3"' : ''}/>`).join('')}</g>
-    <rect x="54" y="128" width="56" height="14" rx="7" fill="#ffcf6b"/>
-    <path d="M178 90 C200 90 205 70 222 64" stroke="#ff6b9a" stroke-width="2" stroke-dasharray="4 5" fill="none"/>
-    <g class="tut-fly"><circle cx="236" cy="58" r="14" fill="#ff6b9a" opacity=".25"/><circle cx="236" cy="58" r="6" fill="#ff6b9a"/></g>
-    ${MONUMENT(250, 158, 0.6)}`,
-  react: `
-    ${MONUMENT(90, 158, 0.75)}
-    ${FIREFLIES(4, 90, 92, 62)}
-    <rect x="160" y="34" width="140" height="112" rx="14" fill="#22252e"/>
-    <rect x="174" y="50" width="70" height="8" rx="4" fill="#f2efe9" opacity=".85"/>
-    <rect x="174" y="68" width="110" height="6" rx="3" fill="#a6a3ab"/>
-    <rect x="174" y="82" width="96" height="6" rx="3" fill="#a6a3ab"/>
-    <text x="230" y="124" text-anchor="middle" font-size="16">❤️ 🫂 😢 🤯 😓</text>
-    <circle cx="148" cy="70" r="6" fill="#fff" class="tut-pulse"/>`,
-  glow: `
-    <g class="tut-rays" stroke="#ff6b9a" stroke-width="3" opacity=".55">
-      ${Array.from({ length: 12 }, (_, i) => { const a = (i / 12) * Math.PI * 2; return `<line x1="${(160 + Math.cos(a) * 46).toFixed(1)}" y1="${(78 + Math.sin(a) * 46).toFixed(1)}" x2="${(160 + Math.cos(a) * 78).toFixed(1)}" y2="${(78 + Math.sin(a) * 78).toFixed(1)}"/>`; }).join('')}
-    </g>
-    ${MONUMENT(160, 160, 1, '#ff6b9a')}
-    ${FIREFLIES(5, 160, 110, 110).replace(/#(6bb6ff|ffd36b|8ce99a|c8a7ff|ff9f5a)/g, '#ff6b9a')}`,
-  relic: `
-    <rect x="30" y="124" width="260" height="12" rx="4" fill="#5a4636"/>
-    <rect x="44" y="136" width="10" height="34" fill="#4a3a2d"/><rect x="266" y="136" width="10" height="34" fill="#4a3a2d"/>
-    <g transform="translate(120 124) scale(.55)">
-      <path d="M-34 0 L-28 -26 L28 -26 L34 0 Z" fill="#e6e0d4"/>
-      <g class="tut-float"><path d="M0 -100 L16 -74 L0 -48 L-16 -74 Z" fill="#dfefff"/></g>
-    </g>
-    ${FIREFLIES(3, 120, 88, 44)}
-    <rect x="176" y="26" width="118" height="62" rx="12" fill="#22252e"/>
-    <text x="235" y="48" text-anchor="middle" font-size="12" fill="#f2efe9" font-weight="700">Our new park?</text>
-    <rect x="190" y="62" width="90" height="8" rx="4" fill="url(#tutSlider)"/>
-    <circle cx="210" cy="66" r="7" fill="#fff"/>
-    <defs><linearGradient id="tutSlider"><stop offset="0" stop-color="#ff6bb5"/><stop offset=".5" stop-color="#c8a7ff"/><stop offset="1" stop-color="#e5484d"/></linearGradient></defs>`,
-  share: `
-    <rect x="52" y="30" width="96" height="96" rx="10" fill="#fff"/>
-    ${[[62, 40], [118, 40], [62, 96]].map(([x, y]) => `<rect x="${x}" y="${y}" width="20" height="20" fill="none" stroke="#111" stroke-width="5"/>`).join('')}
-    ${Array.from({ length: 22 }, (_, i) => `<rect x="${92 + (i * 37) % 48}" y="${44 + (i * 23) % 72}" width="7" height="7" fill="#111"/>`).join('')}
-    <text x="100" y="146" text-anchor="middle" font-size="11" fill="#a6a3ab">Save QR · Copy link</text>
-    <path d="M190 92 L230 60 M230 60 L214 60 M230 60 L230 76" stroke="#ffcf6b" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-    <g fill="#f2efe9" opacity=".9">
-      <circle cx="252" cy="54" r="9"/><rect x="244" y="65" width="16" height="22" rx="7"/>
-      <circle cx="276" cy="96" r="9"/><rect x="268" y="107" width="16" height="22" rx="7"/>
-      <circle cx="232" cy="118" r="9"/><rect x="224" y="129" width="16" height="22" rx="7"/>
-    </g>`,
+  add: {
+    label: 'Adding a memory',
+    steps: [
+      { target: '#add-heading', shape: 'box', title: 'Leave a memory',
+        text: 'Your memory joins the monument as a glowing light.' },
+      { target: '#monument-field', shape: 'box', title: 'Which monument', text: 'Pick where your memory goes.' },
+      { target: '#format-tabs', shape: 'box', title: 'Write or bring a document',
+        text: 'Type it here, or bring the text in from a document.' },
+      { target: '#emotion-section', shape: 'box', title: 'How it made you feel',
+        text: 'Your feeling sets the colour of your memory’s light, and of the monument’s glow.' },
+      { target: '#scale-section', shape: 'box', title: 'How you feel about it',
+        text: 'In a discussion, slide from very positive to very negative. The relic glows in the colour most people pick.' },
+      { target: '#photo-section', shape: 'box', title: 'A photo (optional)', text: 'Photos are checked by the team before they show.' },
+      { target: '#author', title: 'Your name (optional)', text: 'Any name you like, or leave it blank to stay anonymous.' },
+      { target: '#submit', title: 'Send it', text: 'Tick the box to agree it can be shown, then send. Be kind: hurtful posts are removed.' },
+    ],
+    next: { href: 'discuss.html', label: 'Next: discussions' },
+  },
+
+  discuss: {
+    label: 'Discussions',
+    steps: [
+      { target: '#start-open', title: 'Create a discussion with a relic',
+        text: 'Start a discussion about any topic. It becomes a small relic people can open on a table or find at a spot you pin.' },
+      { target: '#discussion-list', shape: 'box', title: 'Open discussions',
+        text: 'Open a relic to see its topic and the memories around it, add your own, or share it with its QR code.' },
+      { target: '.brand [data-tutorial]', title: 'That’s it!',
+        text: 'Tap “How it works” on any page to see its tour again. Welcome to Memory Space.' },
+    ],
+  },
 };
 
-function artFor(key) {
-  const glow = key === 'glow' ? '#ff6b9a' : '#ffcf6b';
-  return `<svg viewBox="0 0 320 180" role="img" aria-hidden="true" class="tut-art">
-    <defs><radialGradient id="tutGlow"><stop offset="0" stop-color="${glow}" stop-opacity=".55"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient></defs>
-    ${ART[key] || ''}</svg>`;
+function centreBox(size = 0.6, dy = 0) {
+  const s = Math.min(innerWidth, innerHeight) * size;
+  return { x: innerWidth / 2 - s / 2, y: innerHeight / 2 - s / 2 + innerHeight * dy, w: s, h: s };
 }
 
-let overlay = null;
+async function openPreview() {
+  const demo = $('#demo-button');
+  if (visible(demo)) { demo.click(); await wait(1200); }
+}
 
-export function closeTutorial() {
-  overlay?.remove();
-  overlay = null;
-  document.removeEventListener('keydown', onKey);
-  try { localStorage.setItem(SEEN_KEY, '1'); } catch {}
+// ---------------------------------------------------------------------------
+// Drawing: a dark layer with a lit circle around the target, and a note bubble beside it.
+// ---------------------------------------------------------------------------
+let ui = null;
+let run = null;   // { tour, index, steps, chain }
+
+function buildUi() {
+  ui = document.createElement('div');
+  ui.className = 'tour-layer';
+  ui.innerHTML = `
+    <div class="tour-blocker"></div>
+    <div class="tour-spot"></div>
+    <div class="tour-tip" role="dialog" aria-live="polite">
+      <p class="tag tour-count"></p>
+      <h3 class="tour-title"></h3>
+      <p class="tour-text"></p>
+      <div class="tour-nav">
+        <button type="button" class="link-button tour-skip">Skip tour</button>
+        <button type="button" class="tour-back">Back</button>
+        <button type="button" class="primary tour-next">Next</button>
+      </div>
+    </div>`;
+  document.body.appendChild(ui);
+  ui.querySelector('.tour-skip').addEventListener('click', () => endTour());
+  ui.querySelector('.tour-back').addEventListener('click', () => go(run.index - 1, -1));
+  ui.querySelector('.tour-next').addEventListener('click', () => go(run.index + 1, 1));
+  addEventListener('resize', place);
+  addEventListener('scroll', place, { passive: true });
+  document.addEventListener('keydown', onKey);
 }
 
 function onKey(e) {
-  if (!overlay) return;
-  if (e.key === 'Escape') closeTutorial();
-  if (e.key === 'ArrowRight') overlay.querySelector('[data-next]')?.click();
-  if (e.key === 'ArrowLeft') overlay.querySelector('[data-back]')?.click();
+  if (!run) return;
+  if (e.key === 'Escape') endTour();
+  if (e.key === 'ArrowRight') ui.querySelector('.tour-next').click();
+  if (e.key === 'ArrowLeft' && run.index > 0) ui.querySelector('.tour-back').click();
 }
 
-/** Opens the tour. options.start: step number; options.finish: extra buttons on the last step. */
-export function openTutorial({ start = 0 } = {}) {
-  closeTutorial();
-  overlay = document.createElement('div');
-  overlay.className = 'tut-overlay';
-  overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-modal', 'true');
-  overlay.setAttribute('aria-label', 'How Memory Space works');
-  document.body.appendChild(overlay);
-  document.addEventListener('keydown', onKey);
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeTutorial(); });
-
-  // Swipe left/right between steps.
-  let touchX = null;
-  overlay.addEventListener('touchstart', (e) => { touchX = e.touches[0].clientX; }, { passive: true });
-  overlay.addEventListener('touchend', (e) => {
-    if (touchX === null) return;
-    const dx = e.changedTouches[0].clientX - touchX;
-    touchX = null;
-    if (Math.abs(dx) > 50) overlay.querySelector(dx < 0 ? '[data-next]' : '[data-back]')?.click();
-  });
-
-  const show = (i) => {
-    const step = STEPS[i];
-    const last = i === STEPS.length - 1;
-    const here = (page) => new URL(page, document.baseURI).href;
-    overlay.innerHTML = `
-      <div class="tut-card">
-        <button type="button" class="tut-skip" data-close>${last ? 'Close' : 'Skip'}</button>
-        <div class="tut-art-wrap">${artFor(step.art)}</div>
-        <p class="tag">${step.kicker} · ${i + 1} of ${STEPS.length}</p>
-        <h2>${step.title}</h2>
-        <p>${step.text}</p>
-        ${step.tip ? `<p class="small muted tut-tip">${step.tip}</p>` : ''}
-        <div class="tut-dots">${STEPS.map((_, k) => `<button type="button" class="tut-dot${k === i ? ' on' : ''}" data-go="${k}" aria-label="Step ${k + 1}"></button>`).join('')}</div>
-        <div class="tut-nav">
-          ${i > 0 ? '<button type="button" data-back>Back</button>' : '<span></span>'}
-          ${last
-            ? `<a class="button" href="${here('discuss.html')}">Discussions</a><a class="button primary" href="${here('view.html')}" data-close-link>See the monument</a>`
-            : '<button type="button" class="primary" data-next>Next</button>'}
-        </div>
-      </div>`;
-    overlay.querySelector('[data-close]').addEventListener('click', closeTutorial);
-    overlay.querySelector('[data-next]')?.addEventListener('click', () => show(i + 1));
-    overlay.querySelector('[data-back]')?.addEventListener('click', () => show(i - 1));
-    overlay.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => show(Number(b.dataset.go))));
-    overlay.querySelectorAll('a.button').forEach((a) => a.addEventListener('click', () => { try { localStorage.setItem(SEEN_KEY, '1'); } catch {} }));
-    overlay.querySelector('[data-next], [data-close-link]')?.focus({ preventScroll: true });
-  };
-  show(Math.min(Math.max(start, 0), STEPS.length - 1));
+function targetBox(step) {
+  if (typeof step.target === 'function') return step.target();
+  const el = $(step.target);
+  if (!visible(el)) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.top, w: r.width, h: r.height };
 }
 
-export function tutorialSeen() {
+function place() {
+  if (!run || !ui) return;
+  const step = run.steps[run.index];
+  const box = targetBox(step);
+  if (!box) return;
+  const spot = ui.querySelector('.tour-spot');
+  const tip = ui.querySelector('.tour-tip');
+  const pad = 10;
+  let { x, y, w, h } = box;
+  if (step.shape === 'box') {
+    x -= pad; y -= pad; w += pad * 2; h += pad * 2;
+    spot.style.borderRadius = '18px';
+  } else if (w > h * 1.5) {
+    // Wide buttons: a pill-shaped ring around them.
+    x -= pad; y -= pad; w += pad * 2; h += pad * 2;
+    spot.style.borderRadius = '999px';
+  } else {
+    // A circle around the target.
+    const d = Math.max(Math.hypot(w, h) + pad, 56);
+    x += w / 2 - d / 2; y += h / 2 - d / 2; w = d; h = d;
+    spot.style.borderRadius = '50%';
+  }
+  Object.assign(spot.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+
+  // The note: below the circle if there's room, otherwise above; kept on screen.
+  const tw = Math.min(340, innerWidth - 24);
+  tip.style.width = `${tw}px`;
+  const th = tip.offsetHeight;
+  const below = y + h + 14;
+  const above = y - th - 14;
+  // No room beside it (a big area in the middle): at the bottom of the screen.
+  const top = below + th < innerHeight - 8 ? below : (above > 8 ? above : Math.max(8, innerHeight - th - 16));
+  const left = Math.min(Math.max(12, x + w / 2 - tw / 2), innerWidth - tw - 12);
+  tip.style.top = `${top}px`;
+  tip.style.left = `${left}px`;
+}
+
+async function go(index, dir = 1) {
+  if (!run || index < 0) return;
+  // The end of this page's tour: carry on to the next page, or finish.
+  if (index >= run.steps.length) {
+    const next = TOURS[run.tour].next;
+    if (next && run.chain) {
+      try { sessionStorage.setItem(CONTINUE_KEY, next.href.replace(/\.html.*$/, '')); } catch {}
+      location.href = next.href;
+    } else endTour();
+    return;
+  }
+  const step = run.steps[index];
+  if (step.before && dir > 0) await step.before();
+  // Skip steps whose target isn't on this screen (e.g. the slider outside a discussion).
+  if (typeof step.target === 'string') {
+    const el = $(step.target);
+    if (!visible(el)) { go(index + dir, dir); return; }
+    const r = el.getBoundingClientRect();
+    if (r.top < 70 || r.bottom > innerHeight - 220) {
+      el.scrollIntoView({ block: 'center', behavior: 'auto' });
+      await wait(60);
+    }
+  }
+  run.index = index;
+  const last = index === run.steps.length - 1;
+  const next = TOURS[run.tour].next;
+  ui.querySelector('.tour-count').textContent = `Tour · ${TOURS[run.tour].label}`;
+  ui.querySelector('.tour-title').textContent = step.title;
+  ui.querySelector('.tour-text').textContent = step.text;
+  ui.querySelector('.tour-back').hidden = index === 0;
+  ui.querySelector('.tour-next').textContent = last ? (next && run.chain ? `${next.label} →` : 'Done') : 'Next';
+  ui.querySelector('.tour-skip').hidden = last && !(next && run.chain);
+  ui.querySelector('.tour-skip').textContent = last ? 'End tour' : 'Skip tour';
+  place();
+  requestAnimationFrame(place);
+  ui.querySelector('.tour-next').focus({ preventScroll: true });
+}
+
+/** Starts the walkthrough for this page. chain: carry on to the next pages afterwards. */
+export function startTour({ chain = true } = {}) {
+  closeWelcome();
+  const tour = page === 'view' && isDiscussionView ? 'viewRelic' : (TOURS[page] ? page : null);
+  if (!tour) { location.href = 'index.html'; return; }
+  if (!ui) buildUi();
+  run = { tour, index: 0, steps: TOURS[tour].steps, chain };
+  try { localStorage.setItem(SEEN_KEY, '1'); sessionStorage.removeItem(CONTINUE_KEY); } catch {}
+  go(0, 1);
+}
+
+export function endTour() {
+  run = null;
+  try { sessionStorage.removeItem(CONTINUE_KEY); } catch {}
+  ui?.remove();
+  ui = null;
+  removeEventListener('resize', place);
+  removeEventListener('scroll', place);
+  document.removeEventListener('keydown', onKey);
+}
+
+// ---------------------------------------------------------------------------
+// First visit: a pop-up asking whether they'd like the tour.
+// ---------------------------------------------------------------------------
+let welcome = null;
+function closeWelcome() { welcome?.remove(); welcome = null; }
+
+export function askToTour() {
+  closeWelcome();
+  welcome = document.createElement('div');
+  welcome.className = 'tour-welcome';
+  welcome.innerHTML = `
+    <div class="tour-welcome-card" role="dialog" aria-modal="true" aria-labelledby="tour-welcome-title">
+      <p class="tag">Welcome</p>
+      <h2 id="tour-welcome-title">New to Memory Space?</h2>
+      <p>A third space to connect with others. Want a quick walkthrough of how it works?</p>
+      <div class="tour-nav">
+        <button type="button" class="tour-no">Not now</button>
+        <button type="button" class="primary tour-yes">Show me around</button>
+      </div>
+      <p class="small muted" style="margin:10px 0 0">You can start it later from “How it works”.</p>
+    </div>`;
+  document.body.appendChild(welcome);
+  const done = () => { try { localStorage.setItem(SEEN_KEY, '1'); } catch {} };
+  welcome.querySelector('.tour-yes').addEventListener('click', () => { done(); startTour(); });
+  welcome.querySelector('.tour-no').addEventListener('click', () => { done(); closeWelcome(); });
+  welcome.querySelector('.tour-yes').focus({ preventScroll: true });
+}
+
+function seen() {
   try { return localStorage.getItem(SEEN_KEY) === '1'; } catch { return true; }
 }
 
-// Any element with data-tutorial opens it.
+// Any element with data-tutorial starts this page's tour.
 document.addEventListener('click', (e) => {
   const trigger = e.target.closest?.('[data-tutorial]');
-  if (!trigger) return;
+  if (!trigger || trigger.closest('.tour-layer')) return;
   e.preventDefault();
-  openTutorial();
+  startTour();
 });
 
-// First visit to a page that asks for it (<body data-tutorial-auto>): open by itself.
-if (document.body?.hasAttribute('data-tutorial-auto') && !tutorialSeen()) {
-  setTimeout(() => openTutorial(), 350);
+// Carrying on from the previous page, or a first visit to the home page.
+// (The flag names the page the tour continues on, and is cleared once read.)
+let continuing = false;
+try {
+  continuing = sessionStorage.getItem(CONTINUE_KEY) === page;
+  sessionStorage.removeItem(CONTINUE_KEY);
+} catch {}
+if (continuing) {
+  setTimeout(() => startTour(), page === 'view' ? 1200 : 500);
+} else if (document.body?.hasAttribute('data-tutorial-auto') && !seen()) {
+  setTimeout(askToTour, 500);
 }

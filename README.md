@@ -23,8 +23,9 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 
 ## Discussions, reactions and site settings
 
-- **How it works tour**: a 7-step welcome (`js/tutorial.js`) that opens by itself on someone's first visit to
-  the home page, and from any "How it works" link or the viewer's ? button. Edit the wording in `STEPS`.
+- **How it works tour**: a guided walkthrough on the real pages (`js/tutorial.js`): a glowing circle highlights
+  each button with a short note, carrying on home → viewer → add a memory → discussions. A pop-up offers it on
+  someone's first visit; "How it works" links and the viewer's ? button start it any time. Edit the words in `TOURS`.
 - **Sharing**: every QR code (viewer's Share button, discussion share card, team page) has Share (the
   phone's share sheet, with the QR picture), Save QR (a labelled PNG, good for printing), Copy link and Copy QR.
 - **Moderation**: the team can **Delete** (gone for good, no strike), or **Reject** (hidden + a strike for the
