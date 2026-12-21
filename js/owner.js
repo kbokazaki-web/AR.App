@@ -23,9 +23,12 @@ let marker = null;
 let facingLine = null;
 
 function status(id, text, kind = '') {
-  const s = $(id);
+  const s = typeof id === 'string' ? $(id) : id;
+  if (!s) return;
   s.textContent = text;
-  s.className = `status ${kind}`;
+  s.classList.remove('ok', 'error');
+  s.classList.add('status');
+  if (kind) s.classList.add(kind);
   s.hidden = !text;
 }
 
@@ -437,7 +440,12 @@ async function loadModeration() {
   const byDiscussion = {};
   for (const m of memories) if (m.discussion_id) (byDiscussion[m.discussion_id] ||= []).push(m);
   const pendingDisc = discussions.filter((d) => d.status === 'pending');
-  const openDisc = discussions.filter((d) => d.status === 'approved');
+  // Shrines (enough approved memories) go in the Shrines tab; the rest are altars.
+  const shrineAt = (await fetchSettings().catch(() => ({}))).pin_after_memories ?? 10;
+  const approvedCount = (d) => (byDiscussion[d.id] || []).filter((m) => m.status === 'approved').length;
+  const openAll = discussions.filter((d) => d.status === 'approved');
+  const openDisc = openAll.filter((d) => approvedCount(d) < shrineAt);
+  const shrineDisc = openAll.filter((d) => approvedCount(d) >= shrineAt);
   const pendingBox = $('discussions-pending');
   pendingBox.replaceChildren();
   if (!pendingDisc.length) pendingBox.appendChild(el('p', 'small muted', 'No discussions waiting.'));
@@ -446,17 +454,23 @@ async function loadModeration() {
   const openBox = $('discussions-open');
   openBox.replaceChildren();
   if (!openDisc.length) openBox.appendChild(el('p', 'small muted', 'No open discussions yet.'));
+  const shrineBox = $('shrines-open');
+  shrineBox.replaceChildren();
+  if (!shrineDisc.length) shrineBox.appendChild(el('p', 'small muted', `No shrines yet. A discussion becomes one at ${shrineAt} memories.`));
   let discMemPending = 0;
-  for (const d of openDisc) {
+  let shrineMemPending = 0;
+  for (const d of [...openDisc, ...shrineDisc]) {
+    const isShrine = shrineDisc.includes(d);
     const list = byDiscussion[d.id] || [];
     const waiting = list.filter((m) => m.status === 'pending');
     const shown = list.filter((m) => m.status === 'approved');
-    discMemPending += waiting.length;
+    if (isShrine) shrineMemPending += waiting.length; else discMemPending += waiting.length;
     const box = el('details', 'mod-section mod-discussion');
     const summary = el('summary');
     summary.append(el('span', null, d.title));
     if (waiting.length) { const b = el('span', 'badge', String(waiting.length)); summary.append(' ', b); }
-    summary.append(' ', el('span', 'small muted', `${shown.length} ${shown.length === 1 ? 'memory' : 'memories'}`));
+    const where = isShrine ? (d.latitude != null ? ` · 📍 ${d.indoor ? 'pinned indoors' : 'pinned'}` : ' · not pinned') : '';
+    summary.append(' ', el('span', 'small muted', `${shown.length} ${shown.length === 1 ? 'memory' : 'memories'}${where}`));
     box.appendChild(summary);
     box.appendChild(discussionRow(d, list.length));
     if (waiting.length) {
@@ -466,12 +480,18 @@ async function loadModeration() {
     box.appendChild(el('h3', null, 'Memories'));
     const a = el('div'); renderMemoryList(a, shown, false, 'No memories yet.'); box.appendChild(a);
     keepOpen(box, `d${d.id}`, waiting.length > 0);
-    openBox.appendChild(box);
+    (isShrine ? shrineBox : openBox).appendChild(box);
   }
+  $('shrines-pending-count').textContent = String(shrineMemPending);
+  $('shrines-pending-count').hidden = !shrineMemPending;
   const discPending = pendingDisc.length + discMemPending;
   $('discussions-pending-count').textContent = String(discPending);
   $('discussions-pending-count').hidden = !discPending;
   $('discussions-total').textContent = `${openDisc.length} open`;
+  tabCounts.monuments = mainPending.length;
+  tabCounts.altars = discPending;
+  tabCounts.shrines = shrineMemPending;
+  updateTabBadges();
 
   // Top-level dropdowns: open the first time if something is waiting; afterwards keep as left.
   if (!moderationLoaded) {
@@ -498,7 +518,7 @@ async function loadModeration() {
   $('rejected-count').textContent = String(rejectedMem.length + rejectedDisc.length);
   $('rejected-count').hidden = !(rejectedMem.length + rejectedDisc.length);
 
-  const total = mainPending.length + discPending;
+  const total = mainPending.length + discPending + shrineMemPending;
   $('pending-count').textContent = String(total);
   document.title = total ? `(${total}) Owner · Memory Space` : 'Owner · Memory Space';
 }
@@ -619,13 +639,34 @@ const SETTING_GROUPS = [
   ]],
 ];
 
+// Which tab each group of switches lives in.
+const SETTING_TABS = {
+  'Approval': 'site',
+  'What visitors can do': 'site',
+  'Main monument': 'monuments',
+  'Discussions': 'altars',
+};
+// Switches that belong in another tab than their group.
+const SETTING_TAB_OVERRIDE = { allow_pinning: 'shrines' };
+
+/** The message line of the settings card a row is in. */
+function settingsStatusOf(row) {
+  return row.closest('.card')?.querySelector('.settings-status');
+}
+
 async function loadSettings() {
-  const list = $('settings-list');
-  list.replaceChildren();
+  const lists = {};
+  document.querySelectorAll('[data-settings]').forEach((card) => {
+    lists[card.dataset.settings] = card.querySelector('.settings-list');
+    lists[card.dataset.settings].replaceChildren();
+  });
   const settings = await fetchSettings({ fresh: true });
   for (const [group, items] of SETTING_GROUPS) {
-    list.appendChild(el('h3', 'settings-group', group));
+    const headed = new Set();
     for (const [key, label, help] of items) {
+      const tab = SETTING_TAB_OVERRIDE[key] || SETTING_TABS[group] || 'site';
+      const list = lists[tab];
+      if (!headed.has(tab)) { list.appendChild(el('h3', 'settings-group', tab === 'shrines' ? 'Pinning' : group)); headed.add(tab); }
       const row = el('label', 'switch-row');
       const text = el('span', 'grow');
       text.appendChild(el('span', 'switch-label', label));
@@ -637,13 +678,13 @@ async function loadSettings() {
       input.setAttribute('role', 'switch');
       input.addEventListener('change', async () => {
         input.disabled = true;
-        status('settings-status', 'Saving...');
+        status(settingsStatusOf(row), 'Saving...');
         try {
           await saveSetting(key, input.checked);
-          status('settings-status', `${label}: ${input.checked ? 'on' : 'off'}. ${DRAFT_NOTE}`, 'ok');
+          status(settingsStatusOf(row), `${label}: ${input.checked ? 'on' : 'off'}. ${DRAFT_NOTE}`, 'ok');
         } catch (err) {
           input.checked = !input.checked;
-          status('settings-status', friendlyError(err), 'error');
+          status(settingsStatusOf(row), friendlyError(err), 'error');
         } finally {
           input.disabled = false;
         }
@@ -653,23 +694,25 @@ async function loadSettings() {
     }
   }
   // Memory counts: when things glow, and when a discussion becomes a shrine.
-  list.appendChild(el('h3', 'settings-group', 'Memory counts'));
-  list.appendChild(numberRow(settings, 'monument_glow_after', 'Main monument glows after',
+  lists.monuments.appendChild(el('h3', 'settings-group', 'Memory counts'));
+  lists.monuments.appendChild(numberRow(settings, 'monument_glow_after', 'Main monument glows after',
     'Memories with an emotion before a main monument glows (and its floating piece is fully raised).'));
-  list.appendChild(numberRow(settings, 'altar_glow_after', 'Altars and shrines glow after',
+  lists.altars.appendChild(el('h3', 'settings-group', 'Memory counts'));
+  lists.altars.appendChild(numberRow(settings, 'altar_glow_after', 'Altars and shrines glow after',
     'Memories with a slider colour before a discussion’s altar or shrine glows.'));
-  list.appendChild(numberRow(settings, 'pin_after_memories', 'Becomes a shrine after',
+  lists.shrines.appendChild(el('h3', 'settings-group', 'Memory counts'));
+  lists.shrines.appendChild(numberRow(settings, 'pin_after_memories', 'Becomes a shrine after',
     'Memories a discussion needs to become a shrine (its own models). Whoever started it, signed in, can then pin it where they stand.'));
-  list.appendChild(el('h3', 'settings-group', 'Connection points'));
-  list.appendChild(numberRow(settings, 'visit_points', 'Points for a visit',
+  const pts = lists.rewards;
+  pts.appendChild(numberRow(settings, 'visit_points', 'Points for a visit',
     'For looking at a main monument or a pinned shrine through the camera at its spot (signed in).', 'points'));
-  list.appendChild(numberRow(settings, 'memory_points', 'Bonus for adding a memory',
+  pts.appendChild(numberRow(settings, 'memory_points', 'Bonus for adding a memory',
     'For a memory added in person, at a main monument’s or pinned shrine’s spot (once a day per place, when it’s approved).', 'points'));
-  list.appendChild(numberRow(settings, 'revisit_days', 'Days before a repeat visit counts',
+  pts.appendChild(numberRow(settings, 'revisit_days', 'Days before a repeat visit counts',
     'Visiting the same place again earns points once this many days have passed.', 'days'));
-  list.appendChild(numberRow(settings, 'reaction_points', 'Points for a reaction',
+  pts.appendChild(numberRow(settings, 'reaction_points', 'Points for a reaction',
     'For reacting to someone else’s memory at a main monument or shrine (once per memory; your own memories don’t count).', 'points'));
-  list.appendChild(numberRow(settings, 'max_reaction_points_day', 'Most reaction points a day',
+  pts.appendChild(numberRow(settings, 'max_reaction_points_day', 'Most reaction points a day',
     'The most points anyone can earn from reactions in 24 hours. Visits and in-person memories aren’t limited by this.', 'points'));
 }
 const NUMBER_SETTINGS = {
@@ -697,11 +740,11 @@ function numberRow(settings, key, label, help, unit = 'memories') {
   input.value = String(settings[key] ?? { pin_after_memories: 10, visit_points: 10, revisit_days: 7, reaction_points: 1, max_reaction_points_day: 20 }[key] ?? 5);
   input.addEventListener('change', async () => {
     const n = Math.round(Number(input.value));
-    if (!(n >= 1 && n <= 1000)) { status('settings-status', 'Pick a whole number from 1 to 1,000.', 'error'); return; }
+    if (!(n >= 1 && n <= 1000)) { status(settingsStatusOf(row), 'Pick a whole number from 1 to 1,000.', 'error'); return; }
     input.value = String(n);
-    status('settings-status', 'Saving...');
-    try { await saveSetting(key, n); status('settings-status', `${label}: ${n} ${unit}. ${DRAFT_NOTE}`, 'ok'); }
-    catch (err) { status('settings-status', friendlyError(err), 'error'); }
+    status(settingsStatusOf(row), 'Saving...');
+    try { await saveSetting(key, n); status(settingsStatusOf(row), `${label}: ${n} ${unit}. ${DRAFT_NOTE}`, 'ok'); }
+    catch (err) { status(settingsStatusOf(row), friendlyError(err), 'error'); }
   });
   row.append(text, input);
   return row;
@@ -858,6 +901,11 @@ function formatSize(bytes) {
   return bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
 }
 
+/** Each tab's 3D models card has its own message line. */
+function assetStatus(name) {
+  return name.startsWith('shrine') ? 'asset-status-shrine' : name.startsWith('altar') ? 'asset-status-altar' : 'asset-status';
+}
+
 async function loadAssets() {
   let assets = {};
   let pending = {};
@@ -873,8 +921,8 @@ async function loadAssets() {
       const undo = el('button', 'link-button', 'Undo');
       undo.type = 'button';
       undo.addEventListener('click', async () => {
-        try { await undoAssetDraft(name); status('asset-status', `${ASSET_NAME[name]}: back to the live version.`, 'ok'); }
-        catch (err) { status('asset-status', friendlyError(err), 'error'); }
+        try { await undoAssetDraft(name); status(assetStatus(name), `${ASSET_NAME[name]}: back to the live version.`, 'ok'); }
+        catch (err) { status(assetStatus(name), friendlyError(err), 'error'); }
         loadAssets();
       });
       state.append(' ', el('span', 'draft-tag', 'Draft'), ' ', undo);
@@ -886,16 +934,16 @@ async function loadAssets() {
 document.querySelectorAll('[data-upload]').forEach((button) => button.addEventListener('click', async () => {
   const name = button.dataset.upload;
   const file = $(`asset-${name}-file`).files?.[0];
-  if (!file) { status('asset-status', 'Choose a 3D file first.', 'error'); return; }
-  if (file.size > 50 * 1048576) { status('asset-status', `That file is ${formatSize(file.size)}; the limit is 50 MB. Reduce polygons or texture sizes in Unreal and export again.`, 'error'); return; }
+  if (!file) { status(assetStatus(name), 'Choose a 3D file first.', 'error'); return; }
+  if (file.size > 50 * 1048576) { status(assetStatus(name), `That file is ${formatSize(file.size)}; the limit is 50 MB. Reduce polygons or texture sizes in Unreal and export again.`, 'error'); return; }
   button.disabled = true;
-  status('asset-status', `Uploading ${file.name} (${formatSize(file.size)})... Large files can take a minute.`);
+  status(assetStatus(name), `Uploading ${file.name} (${formatSize(file.size)})... Large files can take a minute.`);
   try {
     await uploadSiteAsset(name, file);
     $(`asset-${name}-file`).value = '';
-    status('asset-status', `${ASSET_NAME[name]} uploaded to the draft. Use “Preview the site” to check it in the viewer, then Publish.`, 'ok');
+    status(assetStatus(name), `${ASSET_NAME[name]} uploaded to the draft. Use “Preview the site” to check it in the viewer, then Publish.`, 'ok');
   } catch (err) {
-    status('asset-status', friendlyError(err), 'error');
+    status(assetStatus(name), friendlyError(err), 'error');
   } finally {
     button.disabled = false;
     loadAssets();
@@ -908,9 +956,9 @@ document.querySelectorAll('[data-remove]').forEach((button) => button.addEventLi
   button.disabled = true;
   try {
     await removeSiteAsset(name);
-    status('asset-status', `Removed in the draft. ${DRAFT_NOTE}`, 'ok');
+    status(assetStatus(name), `Removed in the draft. ${DRAFT_NOTE}`, 'ok');
   } catch (err) {
-    status('asset-status', friendlyError(err), 'error');
+    status(assetStatus(name), friendlyError(err), 'error');
   } finally {
     button.disabled = false;
     loadAssets();
@@ -1065,6 +1113,8 @@ async function loadClaims() {
   const open = claims.filter((c) => c.status === 'claimed').length;
   $('claims-count').textContent = String(open);
   $('claims-count').hidden = !open;
+  tabCounts.rewards = open;
+  updateTabBadges();
   if (!claims.length) { box.appendChild(el('p', 'small muted', 'No claims yet.')); return; }
   for (const c of claims) {
     const row = el('div', 'memory-row');
@@ -1153,6 +1203,50 @@ $('draft-discard').addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------------------
+// Tabs: Monuments, Altars, Shrines, Rewards, Site & team. The open tab is kept in the address (#altars)
+// so a reload or a shared link opens the same one.
+// ---------------------------------------------------------------------------
+const TABS = ['monuments', 'altars', 'shrines', 'rewards', 'site'];
+const tabCounts = { monuments: 0, altars: 0, shrines: 0, rewards: 0, site: 0 };
+
+function updateTabBadges() {
+  for (const tab of TABS) {
+    const b = document.querySelector(`[data-tab-badge="${tab}"]`);
+    if (!b) continue;
+    b.textContent = String(tabCounts[tab] || 0);
+    b.hidden = !tabCounts[tab];
+  }
+}
+
+function showTab(tab, { remember = true } = {}) {
+  if (!TABS.includes(tab)) tab = 'monuments';
+  document.querySelectorAll('.team-tabs [data-tab]').forEach((b) => {
+    const on = b.dataset.tab === tab;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+    if (on) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+  document.querySelectorAll('.tab-panel').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
+  // One "Sort memories" control, moved to whichever review list is showing.
+  const sort = $('moderation-sort')?.closest('.row');
+  const slot = document.querySelector(`.tab-panel[data-panel="${tab}"] .sort-slot`) || $('sort-home');
+  if (sort && slot && sort.parentElement !== slot) slot.appendChild(sort);
+  if (tab === 'monuments' && map) setTimeout(() => map.invalidateSize(), 50);  // the map was hidden
+  if (remember) history.replaceState(null, '', `#${tab}`);
+}
+
+document.querySelectorAll('.team-tabs [data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+document.querySelector('.team-tabs')?.addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  const current = TABS.findIndex((t) => document.querySelector(`.team-tabs [data-tab="${t}"]`).classList.contains('on'));
+  const next = TABS[(current + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length];
+  showTab(next);
+  document.querySelector(`.team-tabs [data-tab="${next}"]`).focus();
+});
+showTab(location.hash.slice(1), { remember: false });
+
+// ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
 async function loadTools(user) {
@@ -1160,7 +1254,7 @@ async function loadTools(user) {
   $('role-line').textContent = `Signed in as ${user.email} · ${ROLE_NAME[role]}`;
   $('mount-card').hidden = !isOwner;
   $('team-card').hidden = !isOwner;
-  $('models-card').hidden = !isOwner;
+  document.querySelectorAll('.models-card').forEach((c) => { c.hidden = !isOwner; });
   refreshDraftBar();
   loadRewards();
   await loadEmotionColors();

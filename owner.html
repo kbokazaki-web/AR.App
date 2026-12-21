@@ -5,27 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
   <title>Team · Memory Space</title>
-  <link rel="stylesheet" href="css/style.css?v=202612211402">
+  <link rel="stylesheet" href="css/style.css?v=202612211419">
   <script type="importmap">
     {
       "imports": {
-        "./js/account-status.js": "./js/account-status.js?v=202612211402",
-        "./js/account.js": "./js/account.js?v=202612211402",
-        "./js/add.js": "./js/add.js?v=202612211402",
-        "./js/backend.js": "./js/backend.js?v=202612211402",
-        "./js/browser-notice.js": "./js/browser-notice.js?v=202612211402",
-        "./js/config.js": "./js/config.js?v=202612211402",
-        "./js/discuss.js": "./js/discuss.js?v=202612211402",
-        "./js/geo.js": "./js/geo.js?v=202612211402",
-        "./js/home.js": "./js/home.js?v=202612211402",
-        "./js/login.js": "./js/login.js?v=202612211402",
-        "./js/orientation.js": "./js/orientation.js?v=202612211402",
-        "./js/owner.js": "./js/owner.js?v=202612211402",
-        "./js/reader.js": "./js/reader.js?v=202612211402",
-        "./js/share.js": "./js/share.js?v=202612211402",
-        "./js/tutorial.js": "./js/tutorial.js?v=202612211402",
-        "./js/unlocks.js": "./js/unlocks.js?v=202612211402",
-        "./js/view.js": "./js/view.js?v=202612211402"
+        "./js/account-status.js": "./js/account-status.js?v=202612211419",
+        "./js/account.js": "./js/account.js?v=202612211419",
+        "./js/add.js": "./js/add.js?v=202612211419",
+        "./js/backend.js": "./js/backend.js?v=202612211419",
+        "./js/browser-notice.js": "./js/browser-notice.js?v=202612211419",
+        "./js/config.js": "./js/config.js?v=202612211419",
+        "./js/discuss.js": "./js/discuss.js?v=202612211419",
+        "./js/geo.js": "./js/geo.js?v=202612211419",
+        "./js/home.js": "./js/home.js?v=202612211419",
+        "./js/login.js": "./js/login.js?v=202612211419",
+        "./js/orientation.js": "./js/orientation.js?v=202612211419",
+        "./js/owner.js": "./js/owner.js?v=202612211419",
+        "./js/reader.js": "./js/reader.js?v=202612211419",
+        "./js/share.js": "./js/share.js?v=202612211419",
+        "./js/tutorial.js": "./js/tutorial.js?v=202612211419",
+        "./js/unlocks.js": "./js/unlocks.js?v=202612211419",
+        "./js/view.js": "./js/view.js?v=202612211419"
       }
     }
   </script>
@@ -87,9 +87,17 @@
       </div>
       <button type="button" class="draft-pill" id="draft-pill" hidden></button>
 
-      <p class="muted" id="mount-state"></p>
+      <nav class="team-tabs" role="tablist" aria-label="Team sections">
+        <button type="button" role="tab" data-tab="monuments">Monuments <span class="badge" data-tab-badge="monuments" hidden></span></button>
+        <button type="button" role="tab" data-tab="altars">Altars <span class="badge" data-tab-badge="altars" hidden></span></button>
+        <button type="button" role="tab" data-tab="shrines">Shrines <span class="badge" data-tab-badge="shrines" hidden></span></button>
+        <button type="button" role="tab" data-tab="rewards">Rewards <span class="badge" data-tab-badge="rewards" hidden></span></button>
+        <button type="button" role="tab" data-tab="site">Site &amp; team <span class="badge" data-tab-badge="site" hidden></span></button>
+      </nav>
 
-      <div class="card" id="mount-card">
+      <div class="tab-panel" role="tabpanel" data-panel="monuments" aria-label="Monuments" hidden>
+      <p class="muted" id="mount-state"></p>
+<div class="card" id="mount-card">
         <h2>Monuments</h2>
         <p class="small muted">You can have several main monuments, each at its own spot with its own memories. Only owners can create, place or delete them. Visitors see the nearest one (and can switch between mounted ones); each has its own links and QR codes below.</p>
         <div class="row" style="align-items:flex-end">
@@ -132,41 +140,27 @@
           <button class="danger" id="monument-delete" type="button">Delete this monument</button>
         </div>
       </div>
-
-      <div class="card" id="rewards-card">
-        <h2>Connection points &amp; rewards</h2>
-        <p class="small muted">Signed-in visitors collect connection points at main monuments and pinned shrines (the amounts are in Site settings › Connection points). Rewards unlock at a points total; people claim them on their account page and you mark them as given here. A reward can come with a badge: an emoji its owners can wear next to their name on their memories (monuments, altars and shrines). Changes to rewards are saved straight away.</p>
-        <h3>Rewards</h3>
-        <div id="rewards-team-list"></div>
-        <details class="mod-section" style="margin-top:10px">
-          <summary>+ Add a reward</summary>
-          <label for="rw-title">Reward</label>
-          <input type="text" id="rw-title" maxlength="80" placeholder="e.g. Memory Space sticker">
-          <label for="rw-desc">Details (optional)</label>
-          <input type="text" id="rw-desc" maxlength="500" placeholder="e.g. Pick it up at the front desk">
-          <label for="rw-badge">Badge (optional)</label>
-          <input type="text" id="rw-badge" maxlength="8" placeholder="e.g. 🦊" class="badge-input">
-          <label for="rw-badge-title">Badge title (optional)</label>
-          <input type="text" id="rw-badge-title" maxlength="24" placeholder="e.g. Trailblazer">
-          <p class="small muted" style="margin:4px 0 0">An emoji, with an optional title, that people who claim this reward can wear next to their name on their memories (monuments, altars and shrines) (“by Sam 🦊 Trailblazer”). Leave the emoji empty for no badge.</p>
-          <label for="rw-points">Points needed</label>
-          <input type="number" id="rw-points" min="1" max="100000" step="1" value="50">
-          <button type="button" class="primary" id="rw-add" style="margin-top:10px">Add reward</button>
+      <div class="card" id="moderation-card">
+        <h2>Memories to review <span class="badge" id="pending-count" hidden>0</span></h2>
+        <p class="small muted">Open a section to review it. Things waiting for review are at the top of each (photos, flagged words, repeat-strike addresses, 3 reports, or everything when approval is switched on). Approve puts it up; Reject deletes it permanently and adds a strike to whoever posted it. ⚑ shows reports (3 hides it automatically).</p>
+        <div id="sort-home">
+        <div class="row" style="margin:6px 0 10px">
+          <label class="small" for="moderation-sort" style="margin:0">Sort memories</label>
+          <select id="moderation-sort" style="width:auto">
+            <option value="feeling">By emotion / slider step</option>
+            <option value="newest">Newest first</option>
+            <option value="reactions">Most reactions</option>
+          </select>
+        </div>
+        </div>
+        <details class="mod-section" id="mod-monument" open>
+          <summary><span>Main monuments</span> <span class="badge" id="monument-pending-count" hidden>0</span> <span class="small muted" id="monument-total"></span></summary>
+          <p class="small muted">Open one to see its memories.</p>
+          <div id="monuments-mod"></div>
         </details>
-        <h3>Claimed rewards <span class="badge" id="claims-count" hidden>0</span></h3>
-        <div id="claims-list"></div>
-        <div id="rewards-status" class="status" hidden></div>
       </div>
-
-      <div class="card" id="settings-card">
-        <h2>Site settings</h2>
-        <p class="small muted">Switch things on or off for everyone. Changes apply straight away (visitors see them on their next page load or within about 20 seconds in the viewer).</p>
-        <div id="settings-list"></div>
-        <div id="settings-status" class="status" hidden></div>
-      </div>
-
-      <div class="card" id="models-card" hidden>
-        <h2>3D models</h2>
+      <div class="card models-card" id="models-card" hidden>
+        <h2>3D models: main monuments</h2>
         <p class="small muted">Upload <strong>.glb</strong> (best: keeps materials, textures and animation), <strong>.gltf</strong> (single file), <strong>.fbx</strong>, <strong>.obj</strong>, <strong>.dae</strong>, <strong>.stl</strong>, <strong>.ply</strong>, <strong>.3mf</strong> or <strong>.usdz</strong>. FBX and DAE keep animation and embedded textures; OBJ, STL and PLY bring just the shape (and colours, if the file has them). Models exported in centimetres, as Unreal does, are scaled to metres automatically. Up to 50 MB; smaller loads faster on phones.</p>
 
         <p class="small muted">The monument and the mini altar each have two parts: a <strong>base</strong> that sits on the ground (or table) and a <strong>floating piece</strong> that hovers above its centre, slowly bobbing, turning and glowing in the top emotion colour. Export them as two separate files. If you upload only a base, it's shown on its own (no stand-in floating piece).</p>
@@ -200,6 +194,41 @@
             <button type="button" class="danger" data-remove="memory" hidden>Remove upload</button>
           </div>
         </div>
+        <div id="asset-status" class="status" hidden></div>
+      </div>
+<div class="card">
+        <h2>Emotion colours</h2>
+        <p class="small muted">Visitors pick one of these when they add a memory. The colour tints that memory on the monument and in the lists. Once more than 4 memories have an emotion, the monument glows in the most-picked one's colour (both colours if tied). Changes show for visitors within about 20 seconds.</p>
+        <div id="emotion-colors"></div>
+        <div id="colors-status" class="status" hidden></div>
+      </div>
+      <div class="card settings-card" data-settings="monuments">
+        <h2>Monument settings</h2>
+        <p class="small muted">Saved as a draft: preview, then Publish (top of the page).</p>
+        <div class="settings-list"></div>
+        <div class="status settings-status" hidden></div>
+      </div>
+      </div>
+
+      <div class="tab-panel" role="tabpanel" data-panel="altars" aria-label="Altars" hidden>
+      <div class="card" id="moderation-altars-card">
+        <h2>Discussions to review</h2>
+        <p class="small muted">Discussions that haven’t become shrines yet, and their memories. Shrines are in the Shrines tab.</p>
+        <div class="sort-slot"></div>
+        <details class="mod-section" id="mod-discussions">
+          <summary><span>Discussions (altars)</span> <span class="badge" id="discussions-pending-count" hidden>0</span> <span class="small muted" id="discussions-total"></span></summary>
+          <h3>Discussions waiting for review</h3>
+          <div id="discussions-pending"></div>
+          <h3>Open discussions</h3>
+          <p class="small muted">Open one to see its memories.</p>
+          <div id="discussions-open"></div>
+        </details>
+      </div>
+      <div class="card models-card" id="models-altar-card" hidden>
+        <h2>3D models: altars</h2>
+        <p class="small muted">Upload <strong>.glb</strong> (best: keeps materials, textures and animation), <strong>.gltf</strong> (single file), <strong>.fbx</strong>, <strong>.obj</strong>, <strong>.dae</strong>, <strong>.stl</strong>, <strong>.ply</strong>, <strong>.3mf</strong> or <strong>.usdz</strong>. FBX and DAE keep animation and embedded textures; OBJ, STL and PLY bring just the shape (and colours, if the file has them). Models exported in centimetres, as Unreal does, are scaled to metres automatically. Up to 50 MB; smaller loads faster on phones.</p>
+
+        <p class="small muted">The monument and the mini altar each have two parts: a <strong>base</strong> that sits on the ground (or table) and a <strong>floating piece</strong> that hovers above its centre, slowly bobbing, turning and glowing in the top emotion colour. Export them as two separate files. If you upload only a base, it's shown on its own (no stand-in floating piece).</p>
         <div class="asset-block">
           <h3 style="margin:.2rem 0">Mini altar base (discussions)</h3>
           <p class="small muted">The small table-top base each discussion appears as. The whole altar is shown about 50 cm tall; its memories float around it.</p>
@@ -220,8 +249,34 @@
             <button type="button" class="danger" data-remove="altar_float" hidden>Remove upload</button>
           </div>
         </div>
+        <div id="asset-status-altar" class="status" hidden></div>
+      </div>
+<div class="card">
+        <h2>Discussion slider colours</h2>
+        <p class="small muted">The 8 colours people choose from when adding a memory to a discussion, from 1 (very positive, left) to 8 (very negative, right). You can also rename each step. Once more than 4 memories in a discussion have one, its altar glows in the most-picked colour.</p>
+        <div id="scale-colors"></div>
+        <div id="scale-status" class="status" hidden></div>
+      </div>
+      <div class="card settings-card" data-settings="altars">
+        <h2>Altar settings</h2>
+        <p class="small muted">Saved as a draft: preview, then Publish (top of the page).</p>
+        <div class="settings-list"></div>
+        <div class="status settings-status" hidden></div>
+      </div>
+      </div>
 
-        <h3 class="settings-group">Shrine</h3>
+      <div class="tab-panel" role="tabpanel" data-panel="shrines" aria-label="Shrines" hidden>
+      <div class="card" id="moderation-shrines-card">
+        <h2>Shrines <span class="badge" id="shrines-pending-count" hidden>0</span></h2>
+        <p class="small muted">Discussions with enough memories to be shrines (the number is set below). Open one to see where it’s pinned and review its memories.</p>
+        <div class="sort-slot"></div>
+        <div id="shrines-open"></div>
+      </div>
+      <div class="card models-card" id="models-shrine-card" hidden>
+        <h2>3D models: shrines</h2>
+        <p class="small muted">Upload <strong>.glb</strong> (best: keeps materials, textures and animation), <strong>.gltf</strong> (single file), <strong>.fbx</strong>, <strong>.obj</strong>, <strong>.dae</strong>, <strong>.stl</strong>, <strong>.ply</strong>, <strong>.3mf</strong> or <strong>.usdz</strong>. FBX and DAE keep animation and embedded textures; OBJ, STL and PLY bring just the shape (and colours, if the file has them). Models exported in centimetres, as Unreal does, are scaled to metres automatically. Up to 50 MB; smaller loads faster on phones.</p>
+
+        <p class="small muted">The monument and the mini altar each have two parts: a <strong>base</strong> that sits on the ground (or table) and a <strong>floating piece</strong> that hovers above its centre, slowly bobbing, turning and glowing in the top emotion colour. Export them as two separate files. If you upload only a base, it's shown on its own (no stand-in floating piece).</p>
         <p class="small muted">A discussion becomes a <strong>shrine</strong> once it has enough memories (Site settings › Memory counts): it can then be pinned to a spot. Shrines are shown about 80 cm tall. Without shrine models, it uses the altar’s, or a stand-in shrine.</p>
         <div class="asset-block">
           <h3 style="margin:.2rem 0">Shrine base</h3>
@@ -253,59 +308,63 @@
             <button type="button" class="danger" data-remove="shrine_memory" hidden>Remove upload</button>
           </div>
         </div>
-        <div id="asset-status" class="status" hidden></div>
+        <div id="asset-status-shrine" class="status" hidden></div>
+      </div>
+      <div class="card settings-card" data-settings="shrines">
+        <h2>Shrine settings</h2>
+        <p class="small muted">Saved as a draft: preview, then Publish (top of the page).</p>
+        <div class="settings-list"></div>
+        <div class="status settings-status" hidden></div>
+      </div>
       </div>
 
-      <div class="card">
-        <h2>Emotion colours</h2>
-        <p class="small muted">Visitors pick one of these when they add a memory. The colour tints that memory on the monument and in the lists. Once more than 4 memories have an emotion, the monument glows in the most-picked one's colour (both colours if tied). Changes show for visitors within about 20 seconds.</p>
-        <div id="emotion-colors"></div>
-        <div id="colors-status" class="status" hidden></div>
+      <div class="tab-panel" role="tabpanel" data-panel="rewards" aria-label="Rewards" hidden>
+<div class="card" id="rewards-card">
+        <h2>Connection points &amp; rewards</h2>
+        <p class="small muted">Signed-in visitors collect connection points at main monuments and pinned shrines (the amounts are in Site settings › Connection points). Rewards unlock at a points total; people claim them on their account page and you mark them as given here. A reward can come with a badge: an emoji its owners can wear next to their name on their memories (monuments, altars and shrines). Changes to rewards are saved straight away.</p>
+        <h3>Rewards</h3>
+        <div id="rewards-team-list"></div>
+        <details class="mod-section" style="margin-top:10px">
+          <summary>+ Add a reward</summary>
+          <label for="rw-title">Reward</label>
+          <input type="text" id="rw-title" maxlength="80" placeholder="e.g. Memory Space sticker">
+          <label for="rw-desc">Details (optional)</label>
+          <input type="text" id="rw-desc" maxlength="500" placeholder="e.g. Pick it up at the front desk">
+          <label for="rw-badge">Badge (optional)</label>
+          <input type="text" id="rw-badge" maxlength="8" placeholder="e.g. 🦊" class="badge-input">
+          <label for="rw-badge-title">Badge title (optional)</label>
+          <input type="text" id="rw-badge-title" maxlength="24" placeholder="e.g. Trailblazer">
+          <p class="small muted" style="margin:4px 0 0">An emoji, with an optional title, that people who claim this reward can wear next to their name on their memories (monuments, altars and shrines) (“by Sam 🦊 Trailblazer”). Leave the emoji empty for no badge.</p>
+          <label for="rw-points">Points needed</label>
+          <input type="number" id="rw-points" min="1" max="100000" step="1" value="50">
+          <button type="button" class="primary" id="rw-add" style="margin-top:10px">Add reward</button>
+        </details>
+        <h3>Claimed rewards <span class="badge" id="claims-count" hidden>0</span></h3>
+        <div id="claims-list"></div>
+        <div id="rewards-status" class="status" hidden></div>
+      </div>
+      <div class="card settings-card" data-settings="rewards">
+        <h2>Connection points</h2>
+        <p class="small muted">How many points people earn. Saved as a draft: preview, then Publish (top of the page).</p>
+        <div class="settings-list"></div>
+        <div class="status settings-status" hidden></div>
+      </div>
       </div>
 
-      <div class="card">
-        <h2>Discussion slider colours</h2>
-        <p class="small muted">The 8 colours people choose from when adding a memory to a discussion, from 1 (very positive, left) to 8 (very negative, right). You can also rename each step. Once more than 4 memories in a discussion have one, its altar glows in the most-picked colour.</p>
-        <div id="scale-colors"></div>
-        <div id="scale-status" class="status" hidden></div>
+      <div class="tab-panel" role="tabpanel" data-panel="site" aria-label="Site & team" hidden>
+      <div class="card settings-card" data-settings="site">
+        <h2>Site settings</h2>
+        <p class="small muted">Switch things on or off for everyone. Saved as a draft: preview, then Publish (top of the page).</p>
+        <div class="settings-list"></div>
+        <div class="status settings-status" hidden></div>
       </div>
-
-      <div class="card">
+<div class="card">
         <h2>Reaction emoji</h2>
         <p class="small muted">The 5 reactions people can give memories. Change an emoji and its existing counts stay with it. The 2 memories with the most reactions shine brighter than the rest.</p>
         <div id="reaction-types"></div>
         <div id="reactions-status" class="status" hidden></div>
       </div>
-
-      <div class="card" id="moderation-card">
-        <h2>Moderation <span class="badge" id="pending-count">0</span></h2>
-        <p class="small muted">Open a section to review it. Things waiting for review are at the top of each (photos, flagged words, repeat-strike addresses, 3 reports, or everything when approval is switched on). Approve puts it up; Reject deletes it permanently and adds a strike to whoever posted it. ⚑ shows reports (3 hides it automatically).</p>
-        <div class="row" style="margin:6px 0 10px">
-          <label class="small" for="moderation-sort" style="margin:0">Sort memories</label>
-          <select id="moderation-sort" style="width:auto">
-            <option value="feeling">By emotion / slider step</option>
-            <option value="newest">Newest first</option>
-            <option value="reactions">Most reactions</option>
-          </select>
-        </div>
-
-        <details class="mod-section" id="mod-monument">
-          <summary><span>Main monuments</span> <span class="badge" id="monument-pending-count" hidden>0</span> <span class="small muted" id="monument-total"></span></summary>
-          <p class="small muted">Open one to see its memories.</p>
-          <div id="monuments-mod"></div>
-        </details>
-
-        <details class="mod-section" id="mod-discussions">
-          <summary><span>Discussions</span> <span class="badge" id="discussions-pending-count" hidden>0</span> <span class="small muted" id="discussions-total"></span></summary>
-          <h3>Discussions waiting for review</h3>
-          <div id="discussions-pending"></div>
-          <h3>Open discussions</h3>
-          <p class="small muted">Open one to see its memories.</p>
-          <div id="discussions-open"></div>
-        </details>
-      </div>
-
-      <div class="card">
+<div class="card">
         <h2>Blocked and rejected <span class="badge" id="rejected-count" hidden>0</span></h2>
         <p class="small muted">Everything the team rejected is kept here, hidden from visitors. <strong>Restore</strong> puts it back and takes back the strike it gave. <strong>Delete forever</strong> removes it for good. (To remove something without giving a strike, use <strong>Delete</strong> instead of Reject.)</p>
 
@@ -323,16 +382,14 @@
           <div id="address-list"></div>
         </details>
       </div>
-
-      <div class="card">
+<div class="card">
         <h2>Banned words</h2>
         <p class="small muted">One word or phrase per line. Matching memories wait for your review instead of appearing straight away. Links, emails and phone numbers are always held.</p>
         <textarea id="banned-words" style="min-height:160px"></textarea>
         <div id="words-status" class="status" hidden></div>
         <button id="save-words" type="button" class="block" style="margin-top:10px">Save word list</button>
       </div>
-
-      <div class="card" id="team-card" hidden>
+<div class="card" id="team-card" hidden>
         <h2>Team</h2>
         <p class="small muted"><strong>Owners</strong> can do everything here, including moving the monument and managing the team. <strong>Moderators</strong> can review memories, forgive addresses and edit banned words.</p>
         <div id="team-list"></div>
@@ -353,12 +410,13 @@
           <p class="small muted">Shown only once and works once, for 7 days. Send it privately. They create an account on <a href="account.html">the account page</a> (or sign in), then open this team page and enter the code.</p>
         </div>
       </div>
+      </div>
 
       <p class="small muted"><a href="view.html">Open the viewer</a> · <a href="add.html">Add page (QR target)</a> · <a href="account.html">Your account &amp; password</a></p>
     </section>
   </main>
 
-  <script type="module" src="js/owner.js?v=202612211402"></script>
-  <script type="module" src="js/browser-notice.js?v=202612211402"></script>
+  <script type="module" src="js/owner.js?v=202612211419"></script>
+  <script type="module" src="js/browser-notice.js?v=202612211419"></script>
 </body>
 </html>
