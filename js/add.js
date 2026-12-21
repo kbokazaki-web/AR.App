@@ -15,6 +15,23 @@ let chosenScale = null;
 // add.html?m=3 adds to main monument 3. Without it (and with several monuments) there's a menu.
 let monumentId = Number(new URLSearchParams(location.search).get('m')) || null;
 
+// add.html?embed=1 inside the viewer: a panel over the camera view, so a placed relic (or the AR
+// view) stays where it is. It tells the viewer when a memory is added, and when to close.
+const EMBED = new URLSearchParams(location.search).has('embed') && window.parent !== window;
+const toViewer = (type, extra = {}) => { if (EMBED) window.parent.postMessage({ type: `memoryspace:${type}`, ...extra }, location.origin); };
+if (EMBED) {
+  document.documentElement.classList.add('embedded');
+  $('done-account').target = '_blank';
+  for (const a of document.querySelectorAll('#see-link, #done-view')) {
+    a.addEventListener('click', (e) => { e.preventDefault(); toViewer('close'); });
+  }
+  // Other links (sign in, your memories) open in a new tab, so the panel stays on the form.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href]');
+    if (a && !a.matches('#see-link, #done-view') && !a.target) a.target = '_blank';
+  }, true);
+}
+
 // ---------------------------------------------------------------------------
 // Tabs, status, counters
 // ---------------------------------------------------------------------------
@@ -279,6 +296,10 @@ $('submit').addEventListener('click', async () => {
     }
     $('form-page').hidden = true;
     $('done-page').hidden = false;
+    if (EMBED) {
+      toViewer('added', { status });
+      $('done-view').textContent = discussionId ? 'Back to the relic' : 'Back to the monument';
+    }
     window.scrollTo(0, 0);
   } catch (err) {
     showStatus(`Couldn’t add your memory: ${friendlyError(err)}`, 'error');

@@ -888,6 +888,37 @@ async function refresh() {
 }
 
 // ---------------------------------------------------------------------------
+// Add a memory without leaving the viewer: the add page opens in a panel over the camera view, so
+// a placed relic (or the AR session) stays exactly where it is. When the memory is added, the
+// panel closes and the new light appears.
+// ---------------------------------------------------------------------------
+function openAddSheet() {
+  const href = $('hud-add').getAttribute('href') || 'add.html';
+  const frame = $('add-sheet-frame');
+  frame.src = `${href}${href.includes('?') ? '&' : '?'}embed=1`;
+  $('add-sheet-title').textContent = state.discussionId
+    ? 'The relic stays where you placed it.'
+    : 'The monument stays right here.';
+  $('add-sheet').hidden = false;
+  document.body.classList.add('sheet-open');
+}
+function closeAddSheet() {
+  $('add-sheet').hidden = true;
+  $('add-sheet-frame').src = 'about:blank';
+  document.body.classList.remove('sheet-open');
+}
+$('hud-add').addEventListener('click', (e) => {
+  e.preventDefault();
+  openAddSheet();
+});
+$('add-sheet-close').addEventListener('click', closeAddSheet);
+window.addEventListener('message', (e) => {
+  if (e.origin !== location.origin || !e.data?.type) return;
+  if (e.data.type === 'memoryspace:added') refresh();         // the new light appears right away
+  if (e.data.type === 'memoryspace:close') closeAddSheet();
+});
+
+// ---------------------------------------------------------------------------
 // Share: QR codes and links for this monument or discussion
 // ---------------------------------------------------------------------------
 function openShare() {
@@ -1375,7 +1406,7 @@ async function startXr() {
 
 // Buttons on the HUD while in AR. Taps on page buttons shouldn't also count as taps in the scene.
 document.addEventListener('beforexrselect', (e) => {
-  if (e.target.closest && e.target.closest('button, a, input, .reader-overlay, .banner, .altar-size, .tour-layer, .tour-welcome')) e.preventDefault();
+  if (e.target.closest && e.target.closest('button, a, input, .reader-overlay, .banner, .altar-size, .tour-layer, .tour-welcome, .add-sheet')) e.preventDefault();
 });
 
 // ---------------------------------------------------------------------------

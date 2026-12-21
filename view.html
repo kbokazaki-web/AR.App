@@ -45,6 +45,15 @@
     <button type="button" class="link-button" id="altar-size-reset">Reset</button>
   </div>
 
+  <!-- Add a memory without leaving: the form opens over the camera view, so the relic stays placed. -->
+  <div class="add-sheet" id="add-sheet" hidden role="dialog" aria-modal="true" aria-label="Add a memory">
+    <div class="add-sheet-bar">
+      <span class="small muted" id="add-sheet-title"></span>
+      <button type="button" class="pill icon-button" id="add-sheet-close" aria-label="Close">✕</button>
+    </div>
+    <iframe id="add-sheet-frame" title="Add a memory"></iframe>
+  </div>
+
   <div class="hud xr-buttons" id="xr-buttons" hidden>
     <button class="pill" id="xr-replace" type="button">Re-place</button>
     <button class="pill" id="xr-exit" type="button">Exit AR</button>

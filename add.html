@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Add a memory · Memory Space</title>
   <link rel="stylesheet" href="css/style.css?v=20261221">
+  <style>
+    /* Inside the viewer's panel: no site header or page links. */
+    .embedded .brand, .embedded .browser-note, .embedded #see-link, .embedded #see-link + * { display: none !important; }
+    .embedded body { background: transparent; }
+    .embedded .page { padding-top: 6px; }
+  </style>
   <!-- Reads text out of .docx files in the browser -->
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" defer></script>
 </head>

@@ -269,3 +269,13 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 /* "How it works" links (the tour's own styles are in js/tutorial.js) */
 .how-link { margin: 4px 0 8px; color: var(--accent); font-weight: 600; }
 .brand .how-link { float: right; margin: 0; font-weight: 500; }
+
+/* Viewer: the add-a-memory panel over the camera view */
+.add-sheet { position: fixed; left: 0; right: 0; bottom: 0; top: 12dvh; z-index: 60; display: flex; flex-direction: column;
+  background: var(--bg); border-radius: 20px 20px 0 0; border-top: 1px solid var(--line); box-shadow: 0 -10px 40px rgba(0,0,0,.5);
+  animation: sheet-up .25s ease-out; }
+.add-sheet[hidden] { display: none; }
+.add-sheet-bar { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 6px 18px; }
+.add-sheet iframe { flex: 1; width: 100%; border: 0; background: transparent; }
+@keyframes sheet-up { from { transform: translateY(30px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .add-sheet { animation: none; } }
