@@ -599,7 +599,7 @@ const SETTING_GROUPS = [
   ['Discussions', [
     ['allow_discussions', 'Visitors can start discussions', ''],
     ['allow_discussion_memories', 'Visitors can add memories to discussions', ''],
-    ['allow_pinning', 'Discussions can be pinned to a spot', 'Team members can pin when they start one; anyone else who started one signed in can pin it once it has enough memories (below).'],
+    ['allow_pinning', 'Shrines can be pinned to a spot', 'Team members can pin a discussion when they start it; anyone else who started one signed in can pin it once it becomes a shrine (Memory counts, below).'],
     ['allow_nearby_altars', 'Altars can be opened on a table nearby', 'Off: discussions only show at their pinned spot (and in the preview).'],
     ['allow_altar_resize', 'Visitors can resize altars to fit', 'A size slider (and pinch) when an altar is shown through the camera. Off: every altar is the normal size.'],
   ]],
@@ -642,30 +642,41 @@ async function loadSettings() {
       });
       row.append(text, input);
       list.appendChild(row);
-      if (key === 'allow_pinning') list.appendChild(pinThresholdRow(settings));
     }
   }
+  // Memory counts: when things glow, and when a discussion becomes a shrine.
+  list.appendChild(el('h3', 'settings-group', 'Memory counts'));
+  list.appendChild(numberRow(settings, 'monument_glow_after', 'Main monument glows after',
+    'Memories with an emotion before a main monument glows (and its floating piece is fully raised).'));
+  list.appendChild(numberRow(settings, 'altar_glow_after', 'Altars and shrines glow after',
+    'Memories with a slider colour before a discussion’s altar or shrine glows.'));
+  list.appendChild(numberRow(settings, 'pin_after_memories', 'Becomes a shrine after',
+    'Memories a discussion needs to become a shrine (its own models). Whoever started it, signed in, can then pin it where they stand.'));
 }
+const NUMBER_SETTINGS = {
+  monument_glow_after: 'Main monument glows after',
+  altar_glow_after: 'Altars and shrines glow after',
+  pin_after_memories: 'Becomes a shrine after',
+};
 
-/** How many memories a discussion needs before whoever started it can pin it. */
-function pinThresholdRow(settings) {
+/** A number setting (memories needed for something). */
+function numberRow(settings, key, label, help) {
   const row = el('label', 'switch-row');
   const text = el('span', 'grow');
-  text.append(el('span', 'switch-label', 'Memories needed before pinning'),
-    el('span', 'small muted switch-help', 'Once a discussion has this many memories, whoever started it (signed in) can pin it where they stand.'));
+  text.append(el('span', 'switch-label', label), el('span', 'small muted switch-help', help));
   const input = el('input');
   input.type = 'number';
   input.min = '1';
   input.max = '1000';
   input.step = '1';
   input.className = 'number-setting';
-  input.value = String(settings.pin_after_memories ?? 10);
+  input.value = String(settings[key] ?? (key === 'pin_after_memories' ? 10 : 5));
   input.addEventListener('change', async () => {
     const n = Math.round(Number(input.value));
     if (!(n >= 1 && n <= 1000)) { status('settings-status', 'Pick a whole number from 1 to 1,000.', 'error'); return; }
     input.value = String(n);
     status('settings-status', 'Saving...');
-    try { await saveSetting('pin_after_memories', n); status('settings-status', `Memories needed before pinning: ${n}. ${DRAFT_NOTE}`, 'ok'); }
+    try { await saveSetting(key, n); status('settings-status', `${label}: ${n} memories. ${DRAFT_NOTE}`, 'ok'); }
     catch (err) { status('settings-status', friendlyError(err), 'error'); }
   });
   row.append(text, input);
@@ -807,10 +818,14 @@ const ASSET_DEFAULT = {
   memory: 'Not uploaded: using assets/memory.glb from the website files, or plain glowing orbs.',
   altar: 'Not uploaded: using assets/altar.glb from the website files, or a stand-in pedestal.',
   altar_float: 'Not uploaded: using assets/altar-float.glb from the website files, or a stand-in crystal (only when the base is the stand-in too).',
+  shrine: 'Not uploaded: using the altar base, or a stand-in shrine.',
+  shrine_float: 'Not uploaded: using the altar’s floating piece, or a stand-in crystal with a ring.',
+  shrine_memory: 'Not uploaded: using the usual memory object.',
 };
 const ASSET_NAME = {
   monument: 'Monument base', monument_float: 'Monument floating piece', memory: 'Memory object',
   altar: 'Mini altar base', altar_float: 'Mini altar floating piece',
+  shrine: 'Shrine base', shrine_float: 'Shrine floating piece', shrine_memory: 'Shrine memory object',
 };
 const ASSET_NAMES = Object.keys(ASSET_NAME);
 
@@ -847,7 +862,7 @@ async function loadAssets() {
 document.querySelectorAll('[data-upload]').forEach((button) => button.addEventListener('click', async () => {
   const name = button.dataset.upload;
   const file = $(`asset-${name}-file`).files?.[0];
-  if (!file) { status('asset-status', 'Choose a .glb file first.', 'error'); return; }
+  if (!file) { status('asset-status', 'Choose a 3D file first.', 'error'); return; }
   if (file.size > 50 * 1048576) { status('asset-status', `That file is ${formatSize(file.size)}; the limit is 50 MB. Reduce polygons or texture sizes in Unreal and export again.`, 'error'); return; }
   button.disabled = true;
   status('asset-status', `Uploading ${file.name} (${formatSize(file.size)})... Large files can take a minute.`);
@@ -971,7 +986,7 @@ const SETTING_NAMES = () => Object.fromEntries(SETTING_GROUPS.flatMap(([, items]
 function describeDraft(c) {
   const out = [];
   const names = SETTING_NAMES();
-  names.pin_after_memories = 'Memories needed before pinning';
+  Object.assign(names, NUMBER_SETTINGS);
   for (const [k, v] of Object.entries(c.settings || {})) out.push(`${names[k] || k}: ${typeof v === 'boolean' ? (v ? 'on' : 'off') : v}`);
   for (const [k, v] of Object.entries(c.emotions || {})) out.push(`${emotionInfo(k)?.label || k} colour → ${v.color}`);
   for (const [k, v] of Object.entries(c.scales || {})) out.push(`Slider step ${k}: ${[v.label && `“${v.label}”`, v.color].filter(Boolean).join(', ')}`);

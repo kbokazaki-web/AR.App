@@ -42,8 +42,11 @@ function reportedList() {
 }
 
 function discussionCard(d, count, settings) {
-  const card = el('div', 'card discussion-item');
-  card.appendChild(el('h3', null, d.title));
+  const shrine = (count || 0) >= (settings.pin_after_memories ?? 10);
+  const card = el('div', `card discussion-item${shrine ? ' is-shrine' : ''}`);
+  const h = el('h3', null, d.title);
+  if (shrine) h.append(' ', el('span', 'shrine-tag', '✨ Shrine'));
+  card.appendChild(h);
   const topic = d.topic.length > 220 ? `${d.topic.slice(0, 217).trimEnd()}...` : d.topic;
   card.appendChild(el('p', 'discussion-topic small', topic));
   const meta = [`${count || 0} ${count === 1 ? 'memory' : 'memories'}`];
@@ -51,7 +54,7 @@ function discussionCard(d, count, settings) {
   card.appendChild(el('p', 'small muted', meta.join(' · ')));
 
   const row = el('div', 'row');
-  const open = el('a', 'button primary', 'Open the altar');
+  const open = el('a', 'button primary', shrine ? 'Open the shrine' : 'Open the altar');
   open.href = `view.html?d=${d.id}`;
   row.appendChild(open);
   if (settings.allow_discussion_memories) {
@@ -189,8 +192,8 @@ async function boot() {
   const later = $('pin-later-note');
   later.hidden = !settings.allow_pinning || team;
   later.textContent = user
-    ? `Once it has ${settings.pin_after_memories} memories, you can pin it to a spot from Your account.`
-    : `Once it has ${settings.pin_after_memories} memories, whoever started it can pin it to a spot, if they were signed in. Sign in first if you’d like that option.`;
+    ? `Once it has ${settings.pin_after_memories} memories it becomes a shrine, and you can pin it to a spot from Your account.`
+    : `Once it has ${settings.pin_after_memories} memories it becomes a shrine, and whoever started it can pin it to a spot if they were signed in. Sign in first if you’d like that option.`;
   if (settings.approve_discussions) $('d-approval-note').textContent = 'New discussions are checked by the team before they appear.';
   loadList(settings);
 }

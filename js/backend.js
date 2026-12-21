@@ -427,13 +427,45 @@ export async function draftAssetChanges() {
 }
 
 /** Owners: upload a .glb as the monument or the memory object, replacing the previous one. */
+/** 3D formats the site can show. GLB keeps materials, textures and animation best. */
+export const MODEL_FORMATS = {
+  glb: 'model/gltf-binary', gltf: 'model/gltf+json', fbx: 'application/octet-stream', obj: 'text/plain',
+  stl: 'model/stl', ply: 'application/octet-stream', dae: 'model/vnd.collada+xml', '3mf': 'model/3mf', usdz: 'model/vnd.usdz+zip',
+};
+
+/** Quick check that a file really is the 3D format its name says. Returns the extension. */
+async function checkModelFile(file) {
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (!MODEL_FORMATS[ext]) {
+    throw new Error(`.${ext} files can’t be used. Use one of: ${Object.keys(MODEL_FORMATS).map((e) => `.${e}`).join(', ')}.`);
+  }
+  const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+  const text = new TextDecoder('latin1').decode(head);
+  const ok = {
+    glb: () => text.startsWith('glTF'),
+    gltf: () => text.trimStart().startsWith('{'),
+    fbx: () => text.startsWith('Kaydara FBX Binary') || /FBX|;|\{/.test(text),
+    dae: () => /<\?xml|<COLLADA/i.test(text),
+    '3mf': () => text.startsWith('PK'),
+    usdz: () => text.startsWith('PK'),
+    ply: () => text.startsWith('ply'),
+  }[ext];
+  if (ok && !ok()) throw new Error(`That doesn’t look like a .${ext} file. Try exporting it again.`);
+  if (ext === 'gltf') {
+    const json = await file.text();
+    if (/"uri"\s*:\s*"(?!data:)/.test(json)) {
+      throw new Error('This .gltf points to separate files (textures or .bin), which can’t be uploaded with it. Export as .glb (one file) instead.');
+    }
+  }
+  return ext;
+}
+
 export async function uploadSiteAsset(name, file) {
-  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-  if (String.fromCharCode(...head) !== 'glTF') throw new Error('That isn’t a .glb file. In Unreal, export as glTF binary (.glb).');
+  const ext = await checkModelFile(file);
   // Saved to the draft: the file is uploaded now, and goes live when the draft is published.
   const earlierDraft = (await fetchDraft())?.assets?.[name]?.path;
-  const path = `${name}-${Date.now()}.glb`;
-  const { error: upError } = await supabase.storage.from(ASSET_BUCKET).upload(path, file, { contentType: 'model/gltf-binary', upsert: false });
+  const path = `${name}-${Date.now()}.${ext}`;
+  const { error: upError } = await supabase.storage.from(ASSET_BUCKET).upload(path, file, { contentType: MODEL_FORMATS[ext], upsert: false });
   if (upError) throw upError;
   try { await draftSet('assets', name, { path, size_bytes: file.size }); }
   catch (err) { await supabase.storage.from(ASSET_BUCKET).remove([path]); throw err; }
@@ -461,7 +493,7 @@ export async function undoAssetDraft(name) {
 // ---------------------------------------------------------------------------
 export const SETTINGS_DEFAULTS = {
   main_monument_visible: true, allow_main_memories: true, allow_discussions: true, allow_discussion_memories: true,
-  allow_pinning: true, allow_nearby_altars: true, allow_altar_resize: true, pin_after_memories: 10, allow_photos: true, allow_documents: true, allow_reactions: true,
+  allow_pinning: true, allow_nearby_altars: true, allow_altar_resize: true, pin_after_memories: 10, monument_glow_after: 5, altar_glow_after: 5, allow_photos: true, allow_documents: true, allow_reactions: true,
   allow_signups: true, approve_photos: true, approve_discussions: false, approve_all_memories: false,
 };
 let settingsCache = null;

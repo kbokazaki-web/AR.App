@@ -55,6 +55,15 @@ export const CONFIG = {
     minDistanceM: 0.6,       // at a pinned spot, you're never placed closer than this to its edge
   },
 
+  // A shrine: a discussion with enough memories (team setting) gets its own models, is a bit bigger,
+  // and can be pinned to a spot by whoever started it.
+  shrine: {
+    url: 'assets/shrine.glb',              // the base
+    floatUrl: 'assets/shrine-float.glb',   // the floating piece above it
+    memoryUrl: 'assets/shrine-memory.glb', // its memory object
+    heightM: 0.8,
+  },
+
   // Ambient sound exported from Unreal (.mp3 or .m4a). Leave url empty for no sound.
   // It's positional: louder near the monument.
   sound: {

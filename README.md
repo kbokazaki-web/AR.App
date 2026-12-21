@@ -23,9 +23,14 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 
 ## Discussions, reactions and site settings
 
-- **Pinning discussions is earned**: only team members can pin a discussion when they make it. Anyone else's
-  discussion can be pinned once it has enough approved memories (team setting "Memories needed before pinning",
-  default 10), by whoever started it, if they were signed in: from Your account, where they stand.
+- **Shrines**: a discussion with enough memories (team setting "Becomes a shrine after", default 10) becomes a
+  **shrine**: its own models (Shrine base, floating piece and memory object on the team page; otherwise the altar's,
+  or a stand-in shrine), shown about 80 cm tall, switching over live. Only team members can pin a discussion when
+  they make it; whoever started a shrine (signed in) can pin it from Your account, where they stand.
+- **Memory counts** (team page › Site settings): how many memories the main monument needs to glow, altars and
+  shrines need to glow, and a discussion needs to become a shrine. Changes go through the draft like everything else.
+- **Any 3D format**: models can be .glb, .gltf (single file), .fbx, .obj, .stl, .ply, .dae, .3mf or .usdz. GLB keeps
+  materials/textures/animation best; models in centimetres (Unreal exports) are scaled to metres automatically.
 - **Add without leaving**: in the viewer, "Add a memory" opens the form in a panel over the camera view
   (`add.html?embed=1` in a frame), so a placed relic or the AR view stays exactly where it is; the new
   memory's light appears as soon as it's sent.

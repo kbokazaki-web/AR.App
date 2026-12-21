@@ -175,33 +175,149 @@ function gltfLoader() {
   return loader;
 }
 
+// Any of these 3D formats can be uploaded on the team page. GLB/glTF keep materials, textures and
+// animation best; FBX and DAE keep animation and embedded textures; OBJ, STL, PLY, 3MF and USDZ load
+// their shapes (and colours where the file has them).
+const extOf = (url) => (new URL(url, location.href).pathname.split('.').pop() || '').toLowerCase();
+const OTHER_LOADERS = {
+  fbx: () => import('three/addons/loaders/FBXLoader.js').then((m) => new m.FBXLoader()),
+  obj: () => import('three/addons/loaders/OBJLoader.js').then((m) => new m.OBJLoader()),
+  stl: () => import('three/addons/loaders/STLLoader.js').then((m) => new m.STLLoader()),
+  ply: () => import('three/addons/loaders/PLYLoader.js').then((m) => new m.PLYLoader()),
+  dae: () => import('three/addons/loaders/ColladaLoader.js').then((m) => new m.ColladaLoader()),
+  '3mf': () => import('three/addons/loaders/3MFLoader.js').then((m) => new m.ThreeMFLoader()),
+  usdz: () => import('three/addons/loaders/USDZLoader.js').then((m) => new m.USDZLoader()),
+};
+
+/** Loads a model file of any supported format as { scene, animations }. */
+async function loadModelFile(url) {
+  const ext = extOf(url);
+  if (ext === 'glb' || ext === 'gltf') return gltfLoader().loadAsync(url);
+  if (!OTHER_LOADERS[ext]) throw new Error(`Unsupported model format: .${ext}`);
+  const result = await (await OTHER_LOADERS[ext]()).loadAsync(url);
+  let scene;
+  let animations = [];
+  if (result.isBufferGeometry) {                 // STL, PLY: just a shape
+    if (!result.attributes.normal) result.computeVertexNormals();
+    const material = new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.6, vertexColors: Boolean(result.attributes.color) });
+    scene = new THREE.Group();
+    scene.add(new THREE.Mesh(result, material));
+  } else if (result.scene) {                     // Collada
+    scene = result.scene;
+    animations = result.animations?.length ? result.animations : (scene.animations || []);
+  } else {                                       // FBX, OBJ, 3MF, USDZ
+    scene = result;
+    animations = result.animations || [];
+  }
+  // STL, PLY and 3MF are usually Z-up: stand them upright.
+  if (['stl', 'ply', '3mf'].includes(ext)) scene.rotation.x = -Math.PI / 2;
+  const wrapper = new THREE.Group();
+  wrapper.add(scene);
+  // 3MF is in millimetres. Unreal (and many tools) export FBX/OBJ/DAE/STL/PLY in centimetres (or
+  // millimetres): anything over 50 units across is scaled down by 100 until it's a sensible size.
+  if (ext === '3mf') scene.scale.multiplyScalar(0.001);
+  if (['fbx', 'obj', 'dae', 'stl', 'ply', 'usdz'].includes(ext)) {
+    for (let i = 0; i < 3; i++) {
+      wrapper.updateMatrixWorld(true);
+      const size = new THREE.Box3().setFromObject(wrapper).getSize(new THREE.Vector3());
+      if (Math.max(size.x, size.y, size.z) <= 50) break;
+      scene.scale.multiplyScalar(0.01);
+    }
+  }
+  return { scene: wrapper, animations };
+}
+
 // Uploaded on the team page first; otherwise the file in assets/; otherwise a placeholder.
-async function loadFirst(loader, urls) {
+async function loadFirst(urls) {
   for (const url of urls.filter(Boolean)) {
-    try { return await loader.loadAsync(url); }
+    try { return await loadModelFile(url); }
     catch (err) { console.warn(`Couldn't load ${url}`, err); }
   }
   return null;
 }
 
+/** A discussion with enough memories (team setting) is a shrine. */
+async function shrineNow() {
+  if (!state.discussionId || !isConfigured()) return false;
+  try {
+    const [settings, memories] = await Promise.all([fetchSettings(), fetchMemories(state.discussionId)]);
+    return memories.length >= (settings.pin_after_memories ?? 10);
+  } catch { return false; }
+}
+
 async function loadModels() {
   let uploaded = {};
   try { if (isConfigured()) uploaded = await fetchSiteAssets(); } catch (err) { console.warn('Couldn’t check uploaded models', err); }
-  const loader = gltfLoader();
   const altar = Boolean(state.discussionId);
+  state.isShrine = altar && await shrineNow();
+  const shrine = state.isShrine;
   // Base: uploaded > file in assets/ > stand-in. Floating piece: uploaded > file in assets/ >
   // stand-in (only when the base is the stand-in too; an uploaded base on its own may be complete).
-  const baseName = altar ? 'altar' : 'monument';
-  const cfg = altar ? CONFIG.altar : CONFIG.model;
-  const [baseGltf, floatGltf, memoryGltf] = await Promise.all([
-    loadFirst(loader, [uploaded[baseName]?.url, cfg.url]),
-    loadFirst(loader, [uploaded[`${baseName}_float`]?.url, cfg.floatUrl]),
-    loadFirst(loader, [uploaded.memory?.url, CONFIG.memories.objectUrl]),
-  ]);
+  // A shrine without its own models uses the altar's (if any) before its stand-in.
+  const S = CONFIG.shrine;
+  const baseUrls = shrine ? [uploaded.shrine?.url, S.url, uploaded.altar?.url, CONFIG.altar.url]
+    : altar ? [uploaded.altar?.url, CONFIG.altar.url] : [uploaded.monument?.url, CONFIG.model.url];
+  const floatUrls = shrine ? [uploaded.shrine_float?.url, S.floatUrl, uploaded.altar_float?.url, CONFIG.altar.floatUrl]
+    : altar ? [uploaded.altar_float?.url, CONFIG.altar.floatUrl] : [uploaded.monument_float?.url, CONFIG.model.floatUrl];
+  const memoryUrls = shrine ? [uploaded.shrine_memory?.url, S.memoryUrl, uploaded.memory?.url, CONFIG.memories.objectUrl]
+    : [uploaded.memory?.url, CONFIG.memories.objectUrl];
+  const [baseGltf, floatGltf, memoryGltf] = await Promise.all([loadFirst(baseUrls), loadFirst(floatUrls), loadFirst(memoryUrls)]);
   prepareMemoryTemplate(memoryGltf);
-  const base = baseGltf || (altar ? placeholderAltarBase() : placeholderMonumentBase());
-  const floating = floatGltf || (baseGltf ? null : (altar ? placeholderAltarFloat() : placeholderMonumentFloat()));
+  const stand = shrine ? [placeholderShrineBase, placeholderShrineFloat]
+    : altar ? [placeholderAltarBase, placeholderAltarFloat] : [placeholderMonumentBase, placeholderMonumentFloat];
+  const base = baseGltf || stand[0]();
+  const floating = floatGltf || (baseGltf ? null : stand[1]());
   addMonument(base, floating);
+  modelsReady = true;
+}
+
+// A discussion just became a shrine (or stopped being one): swap its models, keeping where it's placed.
+let modelsReady = false;
+let swapping = false;
+async function swapModels() {
+  if (swapping) return;
+  swapping = true;
+  try {
+    modelRoot.clear();
+    memorySlots = [];
+    mixer = null;
+    Object.assign(floating, { pivot: null, rest: null, restBounds: null, materials: [], halo: null, mixer: null, lift: 0 });
+    memoryTemplate = null;
+    glowState.key = '';
+    await loadModels();
+    if (state.isShrine) setBanner('It’s a shrine now ✨', 'Enough people joined in: this discussion became a shrine.');
+  } finally { swapping = false; }
+}
+
+function placeholderShrineBase() {
+  const stone = new THREE.MeshStandardMaterial({ color: 0xece4d2, roughness: 0.7 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xd8b25a, metalness: 0.8, roughness: 0.3 });
+  const g = new THREE.Group();
+  const step1 = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.35, 0.22, 56), stone); step1.position.y = 0.11;
+  const step2 = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.08, 0.2, 56), stone); step2.position.y = 0.32;
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.12, 48), stone); top.position.y = 1.36;
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.86, 0.035, 12, 64), gold); band.rotation.x = Math.PI / 2; band.position.y = 1.42;
+  g.add(step1, step2, top, band);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.9, 16), stone);
+    pillar.position.set(Math.cos(a) * 0.68, 0.87, Math.sin(a) * 0.68);
+    g.add(pillar);
+  }
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return { scene: g, animations: [] };
+}
+
+function placeholderShrineFloat() {
+  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0),
+    new THREE.MeshStandardMaterial({ color: 0xfff1d6, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.15 }));
+  crystal.scale.set(1, 1.6, 1);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.03, 12, 72),
+    new THREE.MeshStandardMaterial({ color: 0xd8b25a, metalness: 0.8, roughness: 0.3, emissive: 0xffffff, emissiveIntensity: 0.1 }));
+  ring.rotation.x = Math.PI / 2.4;
+  const g = new THREE.Group();
+  g.add(crystal, ring);
+  return { scene: g, animations: [] };
 }
 
 // The memory object: centred and scaled so its largest side is CONFIG.memories.objectSizeM.
@@ -250,7 +366,7 @@ function addMonument(gltf, floatGltf = null) {
   // A discussion's altar is small (table-top): scale the whole thing, memories included.
   // The main monument's stand-in is scaled to about a person's height.
   const h = modelBounds.getSize(new THREE.Vector3()).y || 1;
-  if (state.discussionId) { altarSize.base = CONFIG.altar.heightM / h; applyAltarSize(altarSize.factor, { save: false }); }
+  if (state.discussionId) { altarSize.base = relicHeight() / h; applyAltarSize(altarSize.factor, { save: false }); }
   else if (model.userData.placeholder) monument.scale.setScalar(CONFIG.model.placeholderHeightM / h);
 
   if (gltf.animations?.length) {
@@ -466,6 +582,15 @@ function topColors(counts, colorOf, threshold) {
   return entries.filter(([, n]) => n === best).map(([k]) => colorOf(k)).filter(Boolean);
 }
 
+/** Memories with a feeling needed for the glow (team settings): main monuments, or altars and shrines. */
+function glowAfter() {
+  const s = state.settings || {};
+  return Math.max(1, (state.discussionId ? s.altar_glow_after : s.monument_glow_after) ?? CONFIG.glow.minFeelingMemories);
+}
+/** How tall a discussion's relic is: a shrine is a bit bigger than an altar. */
+function relicHeight() { return state.isShrine ? CONFIG.shrine.heightM : CONFIG.altar.heightM; }
+const relicWord = () => (state.isShrine ? 'shrine' : 'altar');
+
 function updateMonumentGlow() {
   const cfg = CONFIG.glow;
   // Count feelings: emotions on the main monument, slider steps on an altar.
@@ -475,12 +600,13 @@ function updateMonumentGlow() {
     if (key) feelings[key] = (feelings[key] || 0) + 1;
   }
   const feelingColor = (k) => (k[0] === 's' ? scaleInfo(Number(k.slice(1)))?.color : emotionInfo(k.slice(1))?.color);
-  const emotionColors = cfg.enabled ? topColors(feelings, feelingColor, cfg.minFeelingMemories) : [];
+  const needed = glowAfter();
+  const emotionColors = cfg.enabled ? topColors(feelings, feelingColor, needed) : [];
 
   floating.colors = emotionColors;
   // The floating piece rises a step for each memory with a feeling, fully up once the glow is on.
   const feelingCount = Object.values(feelings).reduce((a, b) => a + b, 0);
-  floating.liftSteps = emotionColors.length ? 1 : Math.min(feelingCount / cfg.minFeelingMemories, 1);
+  floating.liftSteps = emotionColors.length ? 1 : Math.min(feelingCount / needed, 1);
   const size = modelBounds.getSize(new THREE.Vector3());
   const key = `${emotionColors.join()}|${size.toArray().map((v) => v.toFixed(2)).join()}`;
   if (key === glowState.key) return;
@@ -848,7 +974,12 @@ async function refresh() {
     ]);
     const place = d ? placeOrList : chooseMonument(placeOrList);
     const memories = await fetchMemories(d, d ? null : place?.id);
+    const glowSettingsChanged = state.settings && (state.settings.monument_glow_after !== settings.monument_glow_after
+      || state.settings.altar_glow_after !== settings.altar_glow_after);
     state.settings = settings;
+    if (glowSettingsChanged) updateMonumentGlow();
+    state.memoryCount = memories.length;
+    if (d && modelsReady && (memories.length >= (settings.pin_after_memories ?? 10)) !== Boolean(state.isShrine)) swapModels();
     if (d) {
       state.discussion = place && place.status === 'approved' ? place : null;
       // A pinned discussion behaves like a small monument at its spot.
@@ -1150,7 +1281,7 @@ function updateGuidance(orientation) {
   if (state.demo && state.discussionId) {
     monument.visible = Boolean(state.discussion);
     if (!state.discussion) return setBanner('This discussion isn’t available', 'It may be waiting for review or have been removed.');
-    return setBanner(state.discussion.title, 'Drag to look around. Tap the altar to read the topic; tap a memory to read it.');
+    return setBanner(state.discussion.title, `Drag to look around. Tap the ${relicWord()} to read the topic; tap a memory to read it.`);
   }
   if (state.demo) {
     const unmounted = Boolean(s && !s.mounted);
@@ -1289,8 +1420,8 @@ $('demo-button').addEventListener('click', () => {
   orbit = new OrbitControls(camera, canvas);
   if (state.discussionId) {
     // A table-top altar: look at it from close by.
-    camera.position.set(0, CONFIG.altar.heightM * 1.4, CONFIG.altar.heightM * 3);
-    orbit.target.set(0, CONFIG.altar.heightM * 0.55, 0);
+    camera.position.set(0, relicHeight() * 1.4, relicHeight() * 3);
+    orbit.target.set(0, relicHeight() * 0.55, 0);
     orbit.minDistance = 0.3;
   } else {
     camera.position.set(0, CONFIG.view.cameraHeightM + 1, 12);
@@ -1424,7 +1555,7 @@ function applyAltarSize(factor, { save = true } = {}) {
   monument.scale.setScalar(altarSize.base * altarSize.factor);
   const input = $('altar-size-input');
   input.value = String(Math.round(altarSize.factor * 100));
-  $('altar-size-value').textContent = `${Math.round(CONFIG.altar.heightM * altarSize.factor * 100)} cm`;
+  $('altar-size-value').textContent = `${Math.round(relicHeight() * altarSize.factor * 100)} cm`;
   if (save) { try { localStorage.setItem(`altar-size-${state.discussionId}`, String(altarSize.factor)); } catch {} }
 }
 
@@ -1692,7 +1823,7 @@ function updateNearbyGuidance() {
     return setBanner(state.xr ? 'Point at a table or the floor' : 'Aim at a table or the floor in front of you',
       state.xr ? 'When the ring appears where you want it, tap to set the altar down.' : 'Then tap Place here.');
   }
-  setBanner(state.discussion.title, `${state.memories.length} ${state.memories.length === 1 ? 'memory' : 'memories'}. Tap the altar to read the topic.`);
+  setBanner(state.discussion.title, `${state.memories.length} ${state.memories.length === 1 ? 'memory' : 'memories'}. Tap the ${relicWord()} to read the topic.`);
 }
 
 /** Start screen and buttons for a discussion (view.html?d=..). Called on every refresh. */
@@ -1702,7 +1833,8 @@ function showDiscussionStart() {
   $('hud-add').href = `add.html?d=${state.discussionId}`;
   $('hud-add').hidden = !d || settings.allow_discussion_memories === false;
   if ($('start').hidden) return;
-  $('start-heading').textContent = d ? 'Mini altar' : 'Discussion not available';
+  const shrine = d && (state.memoryCount ?? state.memories.length) >= (state.settings?.pin_after_memories ?? 10);
+  $('start-heading').textContent = d ? (shrine ? 'Shrine' : 'Mini altar') : 'Discussion not available';
   $('start-share').textContent = 'Share this discussion';
   $('start-share').hidden = !d;
   $('start-discussion').hidden = !d;
@@ -1723,8 +1855,8 @@ function showDiscussionStart() {
   $('start-button').className = canNearby ? 'block' : 'primary block';
   $('start-note').hidden = true;
   $('start-intro').textContent = pinned
-    ? `Open it on a table near you, or go to the spot it’s pinned to${d.indoor ? ' (indoors)' : ''}. Tap the altar to read the topic; tap a glowing memory to read it.`
-    : 'Open it on a table or the floor near you. Tap the altar to read the topic; tap a glowing memory to read it.';
+    ? `Open it on a table near you, or go to the spot it’s pinned to${d.indoor ? ' (indoors)' : ''}. Tap the ${shrine ? 'shrine' : 'altar'} to read the topic; tap a glowing memory to read it.`
+    : `Open it on a table or the floor near you. Tap the ${shrine ? 'shrine' : 'altar'} to read the topic; tap a glowing memory to read it.`;
   if (!canNearby && !pinned) $('start-intro').textContent = 'Opening altars nearby is switched off right now. Try the preview.';
 }
 
@@ -1819,7 +1951,7 @@ if (!navigator.mediaDevices?.getUserMedia) {
   $('start-status').hidden = false;
 }
 // For testing: view.html?debug exposes the camera and GPS filter in the browser console.
-if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius, xr, placeMonument, monument, nodesRoot, moveMemories, raycaster, tapTargets, THREE, glowState, updateMonumentGlow, floating, altarSize, applyAltarSize, modelBounds: () => modelBounds };
+if (new URLSearchParams(location.search).has('debug')) window.memorySpaceDebug = { camera, gps, state, cameraTarget, motion, keepOutRadius, xr, placeMonument, monument, nodesRoot, moveMemories, raycaster, tapTargets, THREE, glowState, updateMonumentGlow, floating, altarSize, applyAltarSize, loadModelFile, swapModels, modelBounds: () => modelBounds };
 
 loadModels();
 loadSound();

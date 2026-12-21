@@ -118,15 +118,15 @@
       </div>
 
       <div class="card" id="models-card" hidden>
-        <h2>Unreal models</h2>
-        <p class="small muted">Export from Unreal as <strong>glTF binary (.glb)</strong> (File › Export Selected, with the glTF Exporter plugin on), then upload here. Visitors get the new model the next time they open the viewer. Up to 50 MB; smaller loads faster on phones.</p>
+        <h2>3D models</h2>
+        <p class="small muted">Upload <strong>.glb</strong> (best: keeps materials, textures and animation), <strong>.gltf</strong> (single file), <strong>.fbx</strong>, <strong>.obj</strong>, <strong>.dae</strong>, <strong>.stl</strong>, <strong>.ply</strong>, <strong>.3mf</strong> or <strong>.usdz</strong>. FBX and DAE keep animation and embedded textures; OBJ, STL and PLY bring just the shape (and colours, if the file has them). Models exported in centimetres, as Unreal does, are scaled to metres automatically. Up to 50 MB; smaller loads faster on phones.</p>
 
         <p class="small muted">The monument and the mini altar each have two parts: a <strong>base</strong> that sits on the ground (or table) and a <strong>floating piece</strong> that hovers above its centre, slowly bobbing, turning and glowing in the top emotion colour. Export them as two separate files. If you upload only a base, it's shown on its own (no stand-in floating piece).</p>
         <div class="asset-block">
           <h3 style="margin:.2rem 0">Monument base</h3>
           <p class="small muted">What stands on the ground. Put empty objects named <strong>Memory_1</strong>, <strong>Memory_2</strong>... on it if you want memories to rest at set spots.</p>
           <p class="small muted" id="asset-monument-state">Checking...</p>
-          <input type="file" id="asset-monument-file" accept=".glb,model/gltf-binary">
+          <input type="file" id="asset-monument-file" accept=".glb,.gltf,.fbx,.obj,.stl,.ply,.dae,.3mf,.usdz">
           <div class="row" style="margin-top:10px">
             <button type="button" class="primary" data-upload="monument">Upload monument base</button>
             <button type="button" class="danger" data-remove="monument" hidden>Remove upload</button>
@@ -136,7 +136,7 @@
           <h3 style="margin:.2rem 0">Monument floating piece</h3>
           <p class="small muted">Hovers above the centre of the base. Model it around its own middle; its glow colour is set by the site.</p>
           <p class="small muted" id="asset-monument_float-state">Checking...</p>
-          <input type="file" id="asset-monument_float-file" accept=".glb,model/gltf-binary">
+          <input type="file" id="asset-monument_float-file" accept=".glb,.gltf,.fbx,.obj,.stl,.ply,.dae,.3mf,.usdz">
           <div class="row" style="margin-top:10px">
             <button type="button" class="primary" data-upload="monument_float">Upload floating piece</button>
             <button type="button" class="danger" data-remove="monument_float" hidden>Remove upload</button>
@@ -146,7 +146,7 @@
           <h3 style="margin:.2rem 0">Memory object</h3>
           <p class="small muted">What each memory looks like. It's tinted with the memory's emotion colour. Name a material <strong>Emotion</strong> in Unreal to colour only that part. Keep it light: there's one per memory.</p>
           <p class="small muted" id="asset-memory-state">Checking...</p>
-          <input type="file" id="asset-memory-file" accept=".glb,model/gltf-binary">
+          <input type="file" id="asset-memory-file" accept=".glb,.gltf,.fbx,.obj,.stl,.ply,.dae,.3mf,.usdz">
           <div class="row" style="margin-top:10px">
             <button type="button" class="primary" data-upload="memory">Upload memory object</button>
             <button type="button" class="danger" data-remove="memory" hidden>Remove upload</button>
@@ -156,7 +156,7 @@
           <h3 style="margin:.2rem 0">Mini altar base (discussions)</h3>
           <p class="small muted">The small table-top base each discussion appears as. The whole altar is shown about 50 cm tall; its memories float around it.</p>
           <p class="small muted" id="asset-altar-state">Checking...</p>
-          <input type="file" id="asset-altar-file" accept=".glb,model/gltf-binary">
+          <input type="file" id="asset-altar-file" accept=".glb,.gltf,.fbx,.obj,.stl,.ply,.dae,.3mf,.usdz">
           <div class="row" style="margin-top:10px">
             <button type="button" class="primary" data-upload="altar">Upload altar base</button>
             <button type="button" class="danger" data-remove="altar" hidden>Remove upload</button>
@@ -166,10 +166,43 @@
           <h3 style="margin:.2rem 0">Mini altar floating piece</h3>
           <p class="small muted">Hovers above the centre of the altar base and glows.</p>
           <p class="small muted" id="asset-altar_float-state">Checking...</p>
-          <input type="file" id="asset-altar_float-file" accept=".glb,model/gltf-binary">
+          <input type="file" id="asset-altar_float-file" accept=".glb,.gltf,.fbx,.obj,.stl,.ply,.dae,.3mf,.usdz">
           <div class="row" style="margin-top:10px">
             <button type="button" class="primary" data-upload="altar_float">Upload floating piece</button>
             <button type="button" class="danger" data-remove="altar_float" hidden>Remove upload</button>
+          </div>
+        </div>
+
+        <h3 class="settings-group">Shrine</h3>
+        <p class="small muted">A discussion becomes a <strong>shrine</strong> once it has enough memories (Site settings › Memory counts): it can then be pinned to a spot. Shrines are shown about 80 cm tall. Without shrine models, it uses the altar’s, or a stand-in shrine.</p>
+        <div class="asset-block">
+          <h3 style="margin:.2rem 0">Shrine base</h3>
+          <p class="small muted">What the shrine stands on.</p>
+          <p class="small muted" id="asset-shrine-state">Checking...</p>
+          <input type="file" id="asset-shrine-file" accept=".glb,.gltf,.fbx,.obj,.stl,.ply,.dae,.3mf,.usdz">
+          <div class="row" style="margin-top:10px">
+            <button type="button" class="primary" data-upload="shrine">Upload shrine base</button>
+            <button type="button" class="danger" data-remove="shrine" hidden>Remove upload</button>
+          </div>
+        </div>
+        <div class="asset-block">
+          <h3 style="margin:.2rem 0">Shrine floating piece</h3>
+          <p class="small muted">Hovers above the centre of the shrine and glows.</p>
+          <p class="small muted" id="asset-shrine_float-state">Checking...</p>
+          <input type="file" id="asset-shrine_float-file" accept=".glb,.gltf,.fbx,.obj,.stl,.ply,.dae,.3mf,.usdz">
+          <div class="row" style="margin-top:10px">
+            <button type="button" class="primary" data-upload="shrine_float">Upload floating piece</button>
+            <button type="button" class="danger" data-remove="shrine_float" hidden>Remove upload</button>
+          </div>
+        </div>
+        <div class="asset-block">
+          <h3 style="margin:.2rem 0">Shrine memory object</h3>
+          <p class="small muted">What each memory looks like around a shrine (otherwise the usual memory object).</p>
+          <p class="small muted" id="asset-shrine_memory-state">Checking...</p>
+          <input type="file" id="asset-shrine_memory-file" accept=".glb,.gltf,.fbx,.obj,.stl,.ply,.dae,.3mf,.usdz">
+          <div class="row" style="margin-top:10px">
+            <button type="button" class="primary" data-upload="shrine_memory">Upload memory object</button>
+            <button type="button" class="danger" data-remove="shrine_memory" hidden>Remove upload</button>
           </div>
         </div>
         <div id="asset-status" class="status" hidden></div>

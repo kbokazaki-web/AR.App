@@ -180,7 +180,7 @@ const TOURS = {
     label: 'Discussions',
     steps: [
       { target: '#start-open', title: 'Make a discussion with a relic',
-        text: 'Start a discussion about any topic. It becomes a small relic people can open on a table near them. Once enough people add memories, you can pin it to a spot (sign in first to get that option).' },
+        text: 'Start a discussion about any topic. It becomes a small relic people can open on a table near them. Once enough people add memories it becomes a shrine, which you can pin to a spot (sign in first to get that option).' },
       { target: '#discussion-list', shape: 'box', title: 'Open discussions',
         text: 'Open a relic to see its topic and the memories around it, add your own, or share it with its QR code.' },
       { target: '.brand [data-tutorial]', title: 'That’s it!',

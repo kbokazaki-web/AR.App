@@ -286,3 +286,7 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 .pin-progress { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .pin-progress span { display: block; height: 100%; background: var(--accent); }
 .number-setting { width: 84px; flex: none; text-align: center; }
+
+.shrine-tag { display: inline-block; font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+  background: rgba(216,178,90,.16); color: #e6c879; vertical-align: middle; }
+.discussion-item.is-shrine { border-color: rgba(216,178,90,.45); }

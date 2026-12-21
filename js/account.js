@@ -50,7 +50,7 @@ function pinPanel(d, count, needed) {
   const box = el('div', 'pin-panel small');
   const pinned = d.latitude != null;
   if (!pinned && count < needed) {
-    box.appendChild(el('p', 'muted', `📍 ${count} of ${needed} memories. Once it has ${needed}, you can pin it to a spot.`));
+    box.appendChild(el('p', 'muted', `✨ ${count} of ${needed} memories. At ${needed} it becomes a shrine, and you can pin it to a spot.`));
     const bar = el('div', 'pin-progress');
     const fill = el('span');
     fill.style.width = `${Math.min(100, (count / needed) * 100)}%`;
@@ -60,7 +60,7 @@ function pinPanel(d, count, needed) {
   }
   box.appendChild(el('p', null, pinned
     ? `📍 Pinned at ${Number(d.latitude).toFixed(5)}, ${Number(d.longitude).toFixed(5)}${d.indoor ? ' (indoors)' : ''}.`
-    : `📍 ${count} memories: you can now pin it to a spot. Stand where you want it, then pin it.`));
+    : `✨ It’s a shrine now (${count} memories): you can pin it to a spot. Stand where you want it, then pin it.`));
   const indoorLabel = el('label', 'check');
   const indoor = el('input');
   indoor.type = 'checkbox';

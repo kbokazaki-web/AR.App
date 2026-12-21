@@ -175,19 +175,20 @@ on conflict (key) do nothing;   -- keeps colours the team already changed
 alter table public.memories add column if not exists emotion text references public.emotions (key) on update cascade;
 create index if not exists memories_emotion on public.memories (emotion);
 
--- The Unreal models uploaded from the team page (files live in the 'site-assets' bucket):
--- the main monument's base and floating piece, the memory object, and the mini altar's base and
--- floating piece (used for discussions).
+-- The 3D models uploaded from the team page (files live in the 'site-assets' bucket): the main
+-- monument's base and floating piece, the memory object, the mini altar's base and floating piece
+-- (discussions), and the shrine's base, floating piece and memory object (popular discussions).
+-- Formats: glb, gltf (single file), fbx, obj, stl, ply, dae, 3mf, usdz.
 create table if not exists public.site_assets (
-  name       text primary key check (name in ('monument', 'monument_float', 'memory', 'altar', 'altar_float')),
-  path       text not null check (path ~ '^(monument|monument_float|memory|altar|altar_float)-[0-9]+\.glb$'),
+  name       text primary key check (name in ('monument', 'monument_float', 'memory', 'altar', 'altar_float', 'shrine', 'shrine_float', 'shrine_memory')),
+  path       text not null check (path ~ '^(monument|monument_float|memory|altar|altar_float|shrine|shrine_float|shrine_memory)-[0-9]+\.(glb|gltf|fbx|obj|stl|ply|dae|3mf|usdz)$'),
   size_bytes bigint,
   updated_at timestamptz not null default now()
 );
 alter table public.site_assets drop constraint if exists site_assets_name_check;
-alter table public.site_assets add constraint site_assets_name_check check (name in ('monument', 'monument_float', 'memory', 'altar', 'altar_float'));
+alter table public.site_assets add constraint site_assets_name_check check (name in ('monument', 'monument_float', 'memory', 'altar', 'altar_float', 'shrine', 'shrine_float', 'shrine_memory'));
 alter table public.site_assets drop constraint if exists site_assets_path_check;
-alter table public.site_assets add constraint site_assets_path_check check (path ~ '^(monument|monument_float|memory|altar|altar_float)-[0-9]+\.glb$');
+alter table public.site_assets add constraint site_assets_path_check check (path ~ '^(monument|monument_float|memory|altar|altar_float|shrine|shrine_float|shrine_memory)-[0-9]+\.(glb|gltf|fbx|obj|stl|ply|dae|3mf|usdz)$');
 
 -- Discussions: mini altars anyone can start, with a title and a topic (shown when you tap the
 -- altar). Optionally pinned to a spot; anyone can also open one on a table near them.
@@ -317,6 +318,13 @@ alter table public.site_settings add column if not exists
   pin_after_memories integer not null default 10;
 alter table public.site_settings drop constraint if exists site_settings_pin_after_check;
 alter table public.site_settings add constraint site_settings_pin_after_check check (pin_after_memories between 1 and 1000);
+-- How many memories with a feeling before the glow turns on: the main monuments, and discussion altars.
+-- (A discussion with pin_after_memories memories becomes a shrine: its own models, and pinnable.)
+alter table public.site_settings add column if not exists monument_glow_after integer not null default 5;
+alter table public.site_settings add column if not exists altar_glow_after    integer not null default 5;
+alter table public.site_settings drop constraint if exists site_settings_glow_after_check;
+alter table public.site_settings add constraint site_settings_glow_after_check
+  check (monument_glow_after between 1 and 1000 and altar_glow_after between 1 and 1000);
 insert into public.site_settings (id) values (1) on conflict (id) do nothing;
 
 create or replace function private.settings()
@@ -587,8 +595,8 @@ begin
     if not exists (select 1 from public.reaction_types where key = p_key) then raise exception 'Unknown reaction.'; end if;
     if p_value is not null and char_length(coalesce(p_value->>'emoji', '')) not between 1 and 16 then raise exception 'Pick an emoji.'; end if;
   elsif p_section = 'assets' then
-    if p_key not in ('monument', 'monument_float', 'memory', 'altar', 'altar_float') then raise exception 'Unknown model.'; end if;
-    if p_value is not null and not (p_value ? 'removed') and coalesce(p_value->>'path', '') !~ ('^' || p_key || '-[0-9]+\.glb$') then
+    if p_key not in ('monument', 'monument_float', 'memory', 'altar', 'altar_float', 'shrine', 'shrine_float', 'shrine_memory') then raise exception 'Unknown model.'; end if;
+    if p_value is not null and not (p_value ? 'removed') and coalesce(p_value->>'path', '') !~ ('^' || p_key || '-[0-9]+\.(glb|gltf|fbx|obj|stl|ply|dae|3mf|usdz)$') then
       raise exception 'That upload didn’t work. Try again.';
     end if;
   elsif p_section = 'monuments' then
@@ -1534,12 +1542,12 @@ drop policy if exists "site-assets: owners list"   on storage.objects;
 drop policy if exists "site-assets: owners update" on storage.objects;
 drop policy if exists "site-assets: owners delete" on storage.objects;
 create policy "site-assets: owners upload" on storage.objects for insert to authenticated
-  with check (bucket_id = 'site-assets' and name ~ '^(monument|monument_float|memory|altar|altar_float)-[0-9]+\.glb$' and public.is_owner());
+  with check (bucket_id = 'site-assets' and name ~ '^(monument|monument_float|memory|altar|altar_float|shrine|shrine_float|shrine_memory)-[0-9]+\.(glb|gltf|fbx|obj|stl|ply|dae|3mf|usdz)$' and public.is_owner());
 create policy "site-assets: owners list" on storage.objects for select to authenticated
   using (bucket_id = 'site-assets' and public.is_owner());
 create policy "site-assets: owners update" on storage.objects for update to authenticated
   using (bucket_id = 'site-assets' and public.is_owner())
-  with check (bucket_id = 'site-assets' and name ~ '^(monument|monument_float|memory|altar|altar_float)-[0-9]+\.glb$' and public.is_owner());
+  with check (bucket_id = 'site-assets' and name ~ '^(monument|monument_float|memory|altar|altar_float|shrine|shrine_float|shrine_memory)-[0-9]+\.(glb|gltf|fbx|obj|stl|ply|dae|3mf|usdz)$' and public.is_owner());
 create policy "site-assets: owners delete" on storage.objects for delete to authenticated
   using (bucket_id = 'site-assets' and public.is_owner());
 
