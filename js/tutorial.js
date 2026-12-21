@@ -9,6 +9,50 @@ const CONTINUE_KEY = 'memoryspace.tourContinue';
 const page = (location.pathname.split('/').pop() || 'index.html').replace(/\.html$/, '') || 'index';
 const isDiscussionView = new URLSearchParams(location.search).has('d');
 
+// The tour's look lives here (not in style.css), so it shows right even if a phone has an old
+// copy of the stylesheet cached.
+const STYLE = `.tour-layer { position: fixed; inset: 0; z-index: 1000; }
+.tour-blocker { position: absolute; inset: 0; }
+.tour-spot { position: fixed; pointer-events: none; border-radius: 50%;
+  box-shadow: 0 0 0 9999px rgba(5,6,9,.72), 0 0 0 3px var(--accent, #ffcf6b), 0 0 26px 6px rgba(255,207,107,.55);
+  transition: left .35s ease, top .35s ease, width .35s ease, height .35s ease, border-radius .35s ease; }
+.tour-spot::after { content: ''; position: absolute; inset: -8px; border-radius: inherit; border: 2px solid var(--accent, #ffcf6b);
+  animation: tour-ring 1.8s ease-out infinite; }
+.tour-tip { position: fixed; background: var(--panel, #191b22); color: var(--text, #f2efe9); border: 1px solid var(--line, #2f323c); border-radius: 16px;
+  padding: 14px 16px 12px; box-shadow: 0 16px 40px rgba(0,0,0,.5); transition: top .35s ease, left .35s ease; }
+.tour-tip h3 { margin: 2px 0 6px; font-size: 1.1rem; }
+.tour-tip .tour-text { margin: 0 0 12px; line-height: 1.45; }
+.tour-tip .tag { margin: 0; }
+.tour-nav { display: flex; align-items: center; gap: 8px; }
+.tour-nav .tour-skip { margin-right: auto; color: var(--muted, #a6a3ab); padding-left: 0; }
+.tour-nav button { padding: 8px 16px; }
+.tour-nav [hidden] { display: none; }
+.tour-welcome { position: fixed; inset: 0; z-index: 1000; background: rgba(5,6,9,.65); backdrop-filter: blur(3px);
+  display: flex; align-items: center; justify-content: center; padding: 16px; }
+.tour-welcome-card, .tour-tip { color: var(--text, #f2efe9); font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; text-align: left; }
+.tour-welcome-card { width: 100%; max-width: 380px; background: var(--panel, #191b22); border: 1px solid var(--line, #2f323c); border-radius: 20px;
+  padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.5); animation: tour-in .25s ease-out; }
+.tour-welcome-card h2 { margin: 2px 0 8px; }
+.tour-welcome-card .tour-nav { justify-content: flex-end; margin-top: 14px; }
+.tour-welcome-card .tour-nav button { flex: 1; }
+@keyframes tour-ring { from { opacity: .9; transform: scale(1); } to { opacity: 0; transform: scale(1.18); } }
+@keyframes tour-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .tour-spot, .tour-tip { transition: none; } .tour-spot::after, .tour-welcome-card { animation: none; } }
+.tour-welcome-card .tag { margin: 0; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--accent, #ffcf6b); font-weight: 700; }
+.tour-welcome-card p { line-height: 1.45; }
+.tour-welcome button, .tour-layer button { font: inherit; border-radius: 12px; border: 1px solid var(--line, #2f323c); background: var(--panel-2, #22252e); color: var(--text, #f2efe9); padding: 10px 16px; cursor: pointer; }
+.tour-welcome button.primary, .tour-layer button.primary { background: var(--accent, #ffcf6b); color: var(--accent-ink, #231a05); border-color: transparent; font-weight: 700; }
+.tour-layer .link-button { background: none; border: 0; text-decoration: underline; }
+`;
+function addStyle() {
+  if (document.getElementById('tour-style')) return;
+  const el = document.createElement('style');
+  el.id = 'tour-style';
+  el.textContent = STYLE;
+  document.head.appendChild(el);
+}
+addStyle();
+
 const $ = (sel) => document.querySelector(sel);
 const visible = (el) => Boolean(el) && !el.closest('[hidden]') && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

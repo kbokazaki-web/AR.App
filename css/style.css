@@ -252,32 +252,6 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 .qr-buttons > [hidden] { display: none; }
 @media (max-width: 420px) { .share-grid { grid-template-columns: 1fr; } }
 
-/* "How it works": guided walkthrough */
+/* "How it works" links (the tour's own styles are in js/tutorial.js) */
 .how-link { margin: 4px 0 8px; color: var(--accent); font-weight: 600; }
 .brand .how-link { float: right; margin: 0; font-weight: 500; }
-.tour-layer { position: fixed; inset: 0; z-index: 1000; }
-.tour-blocker { position: absolute; inset: 0; }
-.tour-spot { position: fixed; pointer-events: none; border-radius: 50%;
-  box-shadow: 0 0 0 9999px rgba(5,6,9,.72), 0 0 0 3px var(--accent), 0 0 26px 6px rgba(255,207,107,.55);
-  transition: left .35s ease, top .35s ease, width .35s ease, height .35s ease, border-radius .35s ease; }
-.tour-spot::after { content: ''; position: absolute; inset: -8px; border-radius: inherit; border: 2px solid var(--accent);
-  animation: tour-ring 1.8s ease-out infinite; }
-.tour-tip { position: fixed; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px;
-  padding: 14px 16px 12px; box-shadow: 0 16px 40px rgba(0,0,0,.5); transition: top .35s ease, left .35s ease; }
-.tour-tip h3 { margin: 2px 0 6px; font-size: 1.1rem; }
-.tour-tip .tour-text { margin: 0 0 12px; line-height: 1.45; }
-.tour-tip .tag { margin: 0; }
-.tour-nav { display: flex; align-items: center; gap: 8px; }
-.tour-nav .tour-skip { margin-right: auto; color: var(--muted); padding-left: 0; }
-.tour-nav button { padding: 8px 16px; }
-.tour-nav [hidden] { display: none; }
-.tour-welcome { position: fixed; inset: 0; z-index: 1000; background: rgba(5,6,9,.65); backdrop-filter: blur(3px);
-  display: flex; align-items: center; justify-content: center; padding: 16px; }
-.tour-welcome-card { width: 100%; max-width: 380px; background: var(--panel); border: 1px solid var(--line); border-radius: 20px;
-  padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.5); animation: tour-in .25s ease-out; }
-.tour-welcome-card h2 { margin: 2px 0 8px; }
-.tour-welcome-card .tour-nav { justify-content: flex-end; margin-top: 14px; }
-.tour-welcome-card .tour-nav button { flex: 1; }
-@keyframes tour-ring { from { opacity: .9; transform: scale(1); } to { opacity: 0; transform: scale(1.18); } }
-@keyframes tour-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }
-@media (prefers-reduced-motion: reduce) { .tour-spot, .tour-tip { transition: none; } .tour-spot::after, .tour-welcome-card { animation: none; } }
