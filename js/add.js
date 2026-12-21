@@ -356,8 +356,8 @@ async function applyMode() {
   if (discussionId) {
     $('emotion-section').hidden = true;
     $('scale-section').hidden = false;
-    $('add-heading').textContent = 'Add to a discussion';
-    $('add-intro').textContent = 'It will float around this discussion’s altar for everyone who opens it.';
+    $('add-heading').textContent = 'Join the discussion';
+    $('add-intro').textContent = 'Share your thoughts, a memory or your reaction to this topic, then slide to show how you feel about it. It floats around the discussion’s relic for everyone who opens it.';
     $('submit').textContent = 'Add to the discussion';
     $('see-link').href = `view.html?d=${discussionId}`;
     $('see-link').textContent = 'See the altar';

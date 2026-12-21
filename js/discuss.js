@@ -103,13 +103,13 @@ async function loadList(settings) {
 // Start a discussion
 // ---------------------------------------------------------------------------
 $('start-open').addEventListener('click', () => {
-  $('start-open').hidden = true;
+  $('start-open').hidden = true; $('start-blurb').hidden = true;
   $('start-form').hidden = false;
   $('d-title').focus();
 });
 $('d-cancel').addEventListener('click', () => {
   $('start-form').hidden = true;
-  $('start-open').hidden = false;
+  $('start-open').hidden = false; $('start-blurb').hidden = false;
 });
 $('d-topic').addEventListener('input', () => {
   $('d-counter').textContent = `${$('d-topic').value.length.toLocaleString()} / 1,500`;
@@ -156,7 +156,7 @@ $('d-submit').addEventListener('click', async () => {
       indoor: $('d-pin').checked && $('d-indoor').checked,
     });
     $('start-form').hidden = true;
-    $('start-open').hidden = false;
+    $('start-open').hidden = false; $('start-blurb').hidden = false;
     ['d-title', 'd-topic'].forEach((id) => { $(id).value = ''; });
     $('d-pin').checked = false; $('d-consent').checked = false; pinned = null;
     $('d-indoor-wrap').hidden = true; $('d-pin-status').hidden = true;

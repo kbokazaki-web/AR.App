@@ -138,7 +138,7 @@ const TOURS = {
   discuss: {
     label: 'Discussions',
     steps: [
-      { target: '#start-open', title: 'Create a discussion with a relic',
+      { target: '#start-open', title: 'Make a discussion with a relic',
         text: 'Start a discussion about any topic. It becomes a small relic people can open on a table or find at a spot you pin.' },
       { target: '#discussion-list', shape: 'box', title: 'Open discussions',
         text: 'Open a relic to see its topic and the memories around it, add your own, or share it with its QR code.' },

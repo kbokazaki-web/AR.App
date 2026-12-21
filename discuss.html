@@ -10,15 +10,17 @@
   <main class="page">
     <p class="brand"><a href="index.html">Memory Space</a> <button type="button" class="link-button how-link small" data-tutorial>How it works</button></p>
     <h1>Discussions</h1>
-    <p class="muted">Each discussion is a mini altar with a topic. Open one on a table or the floor near you, tap the altar to read its topic, and add your memory with how you feel about it, from very positive to very negative.</p>
+    <p class="muted">Each discussion is a relic (a small altar) with a topic. Open one on a table or the floor near you, tap the relic to read its topic, and add your thoughts with how you feel about it, from very positive to very negative.</p>
 
     <div id="closed-note" class="status" hidden></div>
 
     <!-- Start a discussion -->
     <div class="card" id="start-card" hidden>
-      <button class="primary block" id="start-open" type="button">Start a discussion</button>
+      <p class="small muted" style="margin:0 0 10px" id="start-blurb">Got something to talk about? Make a discussion: give it a topic and it becomes a relic people can open on a table near them, or find where you pin it. Others add their thoughts, memories and reactions, and show how they feel about it.</p>
+      <button class="primary block" id="start-open" type="button">Make a discussion</button>
       <section id="start-form" hidden>
-        <h2 style="margin-top:4px">Start a discussion</h2>
+        <h2 style="margin-top:4px">Make a discussion</h2>
+        <p class="small muted">Ask a question or name a topic people care about: a place, an event, a change in the community. Keep it open, so everyone can share how they feel.</p>
         <label for="d-title">Title</label>
         <input type="text" id="d-title" maxlength="80" placeholder="e.g. Our new community garden">
         <label for="d-topic">Topic: what is it about? (shown when people tap the altar)</label>
