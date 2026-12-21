@@ -599,7 +599,7 @@ const SETTING_GROUPS = [
   ['Discussions', [
     ['allow_discussions', 'Visitors can start discussions', ''],
     ['allow_discussion_memories', 'Visitors can add memories to discussions', ''],
-    ['allow_pinning', 'New discussions can be pinned to a spot', ''],
+    ['allow_pinning', 'Discussions can be pinned to a spot', 'Team members can pin when they start one; anyone else who started one signed in can pin it once it has enough memories (below).'],
     ['allow_nearby_altars', 'Altars can be opened on a table nearby', 'Off: discussions only show at their pinned spot (and in the preview).'],
     ['allow_altar_resize', 'Visitors can resize altars to fit', 'A size slider (and pinch) when an altar is shown through the camera. Off: every altar is the normal size.'],
   ]],
@@ -642,8 +642,34 @@ async function loadSettings() {
       });
       row.append(text, input);
       list.appendChild(row);
+      if (key === 'allow_pinning') list.appendChild(pinThresholdRow(settings));
     }
   }
+}
+
+/** How many memories a discussion needs before whoever started it can pin it. */
+function pinThresholdRow(settings) {
+  const row = el('label', 'switch-row');
+  const text = el('span', 'grow');
+  text.append(el('span', 'switch-label', 'Memories needed before pinning'),
+    el('span', 'small muted switch-help', 'Once a discussion has this many memories, whoever started it (signed in) can pin it where they stand.'));
+  const input = el('input');
+  input.type = 'number';
+  input.min = '1';
+  input.max = '1000';
+  input.step = '1';
+  input.className = 'number-setting';
+  input.value = String(settings.pin_after_memories ?? 10);
+  input.addEventListener('change', async () => {
+    const n = Math.round(Number(input.value));
+    if (!(n >= 1 && n <= 1000)) { status('settings-status', 'Pick a whole number from 1 to 1,000.', 'error'); return; }
+    input.value = String(n);
+    status('settings-status', 'Saving...');
+    try { await saveSetting('pin_after_memories', n); status('settings-status', `Memories needed before pinning: ${n}. ${DRAFT_NOTE}`, 'ok'); }
+    catch (err) { status('settings-status', friendlyError(err), 'error'); }
+  });
+  row.append(text, input);
+  return row;
 }
 
 // ---------------------------------------------------------------------------
@@ -945,7 +971,8 @@ const SETTING_NAMES = () => Object.fromEntries(SETTING_GROUPS.flatMap(([, items]
 function describeDraft(c) {
   const out = [];
   const names = SETTING_NAMES();
-  for (const [k, v] of Object.entries(c.settings || {})) out.push(`${names[k] || k}: ${v ? 'on' : 'off'}`);
+  names.pin_after_memories = 'Memories needed before pinning';
+  for (const [k, v] of Object.entries(c.settings || {})) out.push(`${names[k] || k}: ${typeof v === 'boolean' ? (v ? 'on' : 'off') : v}`);
   for (const [k, v] of Object.entries(c.emotions || {})) out.push(`${emotionInfo(k)?.label || k} colour → ${v.color}`);
   for (const [k, v] of Object.entries(c.scales || {})) out.push(`Slider step ${k}: ${[v.label && `“${v.label}”`, v.color].filter(Boolean).join(', ')}`);
   for (const [k, v] of Object.entries(c.reactions || {})) out.push(`Reaction → ${v.emoji}`);

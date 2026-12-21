@@ -279,3 +279,10 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 .add-sheet iframe { flex: 1; width: 100%; border: 0; background: transparent; }
 @keyframes sheet-up { from { transform: translateY(30px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .add-sheet { animation: none; } }
+
+/* Account page: pinning your discussion */
+.pin-panel { margin: -4px 0 12px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 12px; }
+.pin-panel p { margin: 0 0 8px; }
+.pin-progress { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.pin-progress span { display: block; height: 100%; background: var(--accent); }
+.number-setting { width: 84px; flex: none; text-align: center; }

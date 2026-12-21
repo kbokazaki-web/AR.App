@@ -23,6 +23,9 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 
 ## Discussions, reactions and site settings
 
+- **Pinning discussions is earned**: only team members can pin a discussion when they make it. Anyone else's
+  discussion can be pinned once it has enough approved memories (team setting "Memories needed before pinning",
+  default 10), by whoever started it, if they were signed in: from Your account, where they stand.
 - **Add without leaving**: in the viewer, "Add a memory" opens the form in a panel over the camera view
   (`add.html?embed=1` in a frame), so a placed relic or the AR view stays exactly where it is; the new
   memory's light appears as soon as it's sent.

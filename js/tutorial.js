@@ -85,7 +85,7 @@ const TOURS = {
       { target: 'a[href="add.html"]', title: 'Leave a memory',
         text: 'Write a memory (or bring it from a document), add a photo if you like, and pick how it made you feel.' },
       { target: 'a[href="discuss.html"]', title: 'Discussions',
-        text: 'Start a discussion about any topic with a relic: a small altar people can open on a table or find at a pinned spot.' },
+        text: 'Start a discussion about any topic with a relic: a small altar people can open on a table near them.' },
       { target: '#signin-card', shape: 'box', title: 'Your account (optional)',
         text: 'Create an account if you’d like to edit or delete your memories later. You don’t need one to take part.' },
     ],
@@ -180,7 +180,7 @@ const TOURS = {
     label: 'Discussions',
     steps: [
       { target: '#start-open', title: 'Make a discussion with a relic',
-        text: 'Start a discussion about any topic. It becomes a small relic people can open on a table or find at a spot you pin.' },
+        text: 'Start a discussion about any topic. It becomes a small relic people can open on a table near them. Once enough people add memories, you can pin it to a spot (sign in first to get that option).' },
       { target: '#discussion-list', shape: 'box', title: 'Open discussions',
         text: 'Open a relic to see its topic and the memories around it, add your own, or share it with its QR code.' },
       { target: '.brand [data-tutorial]', title: 'That’s it!',

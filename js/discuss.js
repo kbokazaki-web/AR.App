@@ -1,7 +1,7 @@
 // Discussions page: list the open discussions, start a new one, share one (link + QR codes).
 import {
   isConfigured, friendlyError, fetchSettings, fetchDiscussions, fetchDiscussionCounts, createDiscussion,
-  reportDiscussion, discussionLinks,
+  reportDiscussion, discussionLinks, myRole, currentUser,
 } from './backend.js';
 import { el } from './reader.js';
 import { renderQrs } from './share.js';
@@ -181,7 +181,16 @@ async function boot() {
   const settings = await fetchSettings();
   $('start-card').hidden = !settings.allow_discussions;
   if (!settings.allow_discussions) status('closed-note', 'Starting new discussions is paused right now.');
-  $('pin-wrap').hidden = !settings.allow_pinning;
+  // Only the team can pin a discussion when it's made. Anyone else earns it: once it has enough
+  // memories, whoever started it (signed in) can pin it from their account page.
+  const [role, user] = await Promise.all([myRole().catch(() => null), currentUser().catch(() => null)]);
+  const team = role === 'owner' || role === 'moderator';
+  $('pin-wrap').hidden = !settings.allow_pinning || !team;
+  const later = $('pin-later-note');
+  later.hidden = !settings.allow_pinning || team;
+  later.textContent = user
+    ? `Once it has ${settings.pin_after_memories} memories, you can pin it to a spot from Your account.`
+    : `Once it has ${settings.pin_after_memories} memories, whoever started it can pin it to a spot, if they were signed in. Sign in first if you’d like that option.`;
   if (settings.approve_discussions) $('d-approval-note').textContent = 'New discussions are checked by the team before they appear.';
   loadList(settings);
 }

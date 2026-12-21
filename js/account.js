@@ -2,7 +2,7 @@
 import {
   isConfigured, friendlyError, currentUser, myRole, changePassword, signOut,
   fetchMyMemories, editMyMemory, deleteMyMemory, deleteMyAccount, photoUrl, fetchEmotions,
-  fetchScaleColors, fetchMyDiscussions, deleteMyDiscussion,
+  fetchScaleColors, fetchMyDiscussions, deleteMyDiscussion, fetchSettings, fetchDiscussionCounts, pinMyDiscussion,
 } from './backend.js';
 import { openReader, formatDate, el, feelingTag } from './reader.js';
 import { CONFIG } from './config.js';
@@ -17,7 +17,7 @@ async function loadMyDiscussions() {
   list.replaceChildren();
   status('disc-status', '');
   try {
-    const mine = await fetchMyDiscussions();
+    const [mine, settings, counts] = await Promise.all([fetchMyDiscussions(), fetchSettings({ fresh: true }), fetchDiscussionCounts()]);
     if (!mine.length) { list.appendChild(el('p', 'small muted', 'None yet. Start one on the Discussions page.')); return; }
     for (const d of mine) {
       const row = el('div', 'memory-row');
@@ -38,10 +38,66 @@ async function loadMyDiscussions() {
       });
       row.append(open, del);
       list.appendChild(row);
+      if (d.status === 'approved' && settings.allow_pinning) list.appendChild(pinPanel(d, counts[d.id] || 0, settings.pin_after_memories));
     }
   } catch (err) {
     status('disc-status', friendlyError(err), 'error');
   }
+}
+
+/** Pinning your discussion: unlocked once it has enough memories; uses where you're standing. */
+function pinPanel(d, count, needed) {
+  const box = el('div', 'pin-panel small');
+  const pinned = d.latitude != null;
+  if (!pinned && count < needed) {
+    box.appendChild(el('p', 'muted', `📍 ${count} of ${needed} memories. Once it has ${needed}, you can pin it to a spot.`));
+    const bar = el('div', 'pin-progress');
+    const fill = el('span');
+    fill.style.width = `${Math.min(100, (count / needed) * 100)}%`;
+    bar.appendChild(fill);
+    box.appendChild(bar);
+    return box;
+  }
+  box.appendChild(el('p', null, pinned
+    ? `📍 Pinned at ${Number(d.latitude).toFixed(5)}, ${Number(d.longitude).toFixed(5)}${d.indoor ? ' (indoors)' : ''}.`
+    : `📍 ${count} memories: you can now pin it to a spot. Stand where you want it, then pin it.`));
+  const indoorLabel = el('label', 'check');
+  const indoor = el('input');
+  indoor.type = 'checkbox';
+  indoor.checked = Boolean(d.indoor);
+  indoorLabel.append(indoor, ' This spot is indoors');
+  const row = el('div', 'row');
+  const pin = el('button', 'primary', pinned ? 'Move it to where I’m standing' : 'Pin it where I’m standing');
+  pin.type = 'button';
+  pin.addEventListener('click', () => {
+    if (!navigator.geolocation) { status('disc-status', 'This browser can’t share your location.', 'error'); return; }
+    pin.disabled = true;
+    status('disc-status', 'Getting your location...');
+    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+      if (coords.accuracy > 60 && !confirm(`Your location is only accurate to about ${Math.round(coords.accuracy)} m. Pin it anyway?`)) {
+        pin.disabled = false; status('disc-status', ''); return;
+      }
+      try {
+        await pinMyDiscussion(d.id, { lat: coords.latitude, lon: coords.longitude, indoor: indoor.checked });
+        await loadMyDiscussions();
+        status('disc-status', `“${d.title}” is pinned here. People can now find it at this spot too.`, 'ok');
+      } catch (err) { status('disc-status', friendlyError(err), 'error'); pin.disabled = false; }
+    }, () => { status('disc-status', 'Couldn’t get your location. Allow location access and try again.', 'error'); pin.disabled = false; },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  });
+  row.appendChild(pin);
+  if (pinned) {
+    const unpin = el('button', null, 'Unpin');
+    unpin.type = 'button';
+    unpin.addEventListener('click', async () => {
+      if (!confirm('Unpin it? People can still open it on a table near them.')) return;
+      try { await pinMyDiscussion(d.id, null); await loadMyDiscussions(); status('disc-status', 'Unpinned.', 'ok'); }
+      catch (err) { status('disc-status', friendlyError(err), 'error'); }
+    });
+    row.appendChild(unpin);
+  }
+  box.append(indoorLabel, row);
+  return box;
 }
 
 function status(id, text, kind = '') {

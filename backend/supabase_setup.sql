@@ -312,6 +312,11 @@ create table if not exists public.site_settings (
 );
 alter table public.site_settings add column if not exists
   allow_altar_resize boolean not null default true;   -- visitors can resize an altar to fit their table/space
+-- How many memories a discussion needs before whoever started it (signed in) can pin it to a spot.
+alter table public.site_settings add column if not exists
+  pin_after_memories integer not null default 10;
+alter table public.site_settings drop constraint if exists site_settings_pin_after_check;
+alter table public.site_settings add constraint site_settings_pin_after_check check (pin_after_memories between 1 and 1000);
 insert into public.site_settings (id) values (1) on conflict (id) do nothing;
 
 create or replace function private.settings()
@@ -566,9 +571,14 @@ begin
   perform private.draft_allowed(p_section);
   -- The thing being changed must exist, and the value must look right.
   if p_section = 'settings' then
-    if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'site_settings'
-                   and column_name = p_key and data_type = 'boolean') then raise exception 'Unknown setting.'; end if;
-    if p_value is not null and jsonb_typeof(p_value) <> 'boolean' then raise exception 'Settings are on or off.'; end if;
+    select data_type into v_key from information_schema.columns where table_schema = 'public' and table_name = 'site_settings'
+       and column_name = p_key and data_type in ('boolean', 'integer') and column_name <> 'id';
+    if v_key is null then raise exception 'Unknown setting.'; end if;
+    if p_value is not null and v_key = 'boolean' and jsonb_typeof(p_value) <> 'boolean' then raise exception 'Settings are on or off.'; end if;
+    if p_value is not null and v_key = 'integer' and (jsonb_typeof(p_value) <> 'number' or (p_value #>> '{}')::numeric not between 1 and 1000
+                                                    or (p_value #>> '{}')::numeric <> trunc((p_value #>> '{}')::numeric)) then
+      raise exception 'Pick a whole number from 1 to 1,000.';
+    end if;
   elsif p_section = 'emotions' then
     if not exists (select 1 from public.emotions where key = p_key) then raise exception 'Unknown emotion.'; end if;
   elsif p_section = 'scales' then
@@ -636,11 +646,13 @@ begin
   end if;
 
   for k, v in select * from jsonb_each(coalesce(c->'settings', '{}')) loop
-    if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'site_settings'
-               and column_name = k and data_type = 'boolean') then
-      execute format('update public.site_settings set %I = $1, updated_at = now() where id = 1', k) using (v::text)::boolean;
+    select data_type into v_old from information_schema.columns where table_schema = 'public' and table_name = 'site_settings'
+       and column_name = k and data_type in ('boolean', 'integer') and column_name <> 'id';
+    if v_old is not null then
+      execute format('update public.site_settings set %I = %L::%s, updated_at = now() where id = 1', k, v #>> '{}', v_old);
     end if;
   end loop;
+  v_old := null;
   for k, v in select * from jsonb_each(coalesce(c->'emotions', '{}')) loop
     update public.emotions set color = coalesce(v->>'color', color), label = coalesce(nullif(trim(v->>'label'), ''), label), updated_at = now()
      where key = k;
@@ -1137,6 +1149,10 @@ declare
 begin
   if not v_set.allow_discussions then raise exception 'CLOSED: Starting discussions is paused right now.'; end if;
   if p_latitude is not null and not v_set.allow_pinning then raise exception 'CLOSED: Pinning discussions to a spot is switched off right now.'; end if;
+  -- Only the team can pin a discussion when it's made. Others earn it (see pin_my_discussion).
+  if p_latitude is not null and not public.is_staff() then
+    raise exception 'CLOSED: New discussions can’t be pinned. Once it has enough memories, you can pin it from Your account (if you started it signed in).';
+  end if;
   p_title := trim(coalesce(p_title, ''));
   p_topic := trim(coalesce(p_topic, ''));
   if p_title = '' then raise exception 'Give your discussion a title.'; end if;
@@ -1290,6 +1306,41 @@ begin
 end;
 $$;
 
+-- Creators (signed in): pin your discussion to where you're standing, once it has enough memories
+-- (site setting pin_after_memories). Leave the location empty to unpin it.
+create or replace function public.pin_my_discussion(
+  p_discussion_id bigint,
+  p_latitude double precision default null,
+  p_longitude double precision default null,
+  p_indoor boolean default false
+) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_disc  public.discussions;
+  v_count int;
+  v_set   public.site_settings := private.settings();
+begin
+  if auth.uid() is null then raise exception 'Sign in to pin your discussion.'; end if;
+  select * into v_disc from public.discussions where id = p_discussion_id and user_id = auth.uid();
+  if not found then raise exception 'Only whoever started this discussion (signed in) can pin it.'; end if;
+  if p_latitude is null then   -- unpin
+    update public.discussions set latitude = null, longitude = null where id = p_discussion_id;
+    return;
+  end if;
+  if v_disc.status <> 'approved' then raise exception 'This discussion isn’t open right now.'; end if;
+  if not v_set.allow_pinning then raise exception 'CLOSED: Pinning discussions to a spot is switched off right now.'; end if;
+  select count(*) into v_count from public.memories where discussion_id = p_discussion_id and status = 'approved';
+  if v_count < v_set.pin_after_memories then
+    raise exception 'It needs % memories before it can be pinned (it has %).', v_set.pin_after_memories, v_count;
+  end if;
+  if p_longitude is null or p_latitude not between -90 and 90 or p_longitude not between -180 and 180 then
+    raise exception 'That location doesn’t look right.';
+  end if;
+  update public.discussions set latitude = p_latitude, longitude = p_longitude, indoor = coalesce(p_indoor, false)
+   where id = p_discussion_id;
+end;
+$$;
+
 -- ---------------------------------------------------------------------------
 -- Emoji reactions
 -- ---------------------------------------------------------------------------
@@ -1363,6 +1414,7 @@ begin
     'public.add_memory(text, text, text, text, text, text, text, bigint, smallint, int)',
     'public.delete_monument(int)',
     'public.draft_set(text, text, jsonb)',
+    'public.pin_my_discussion(bigint, double precision, double precision, boolean)',
     'public.draft_publish()',
     'public.draft_discard()',
     'public.report_memory(bigint, text)',
@@ -1403,6 +1455,7 @@ grant execute on function public.react_memory(bigint, text, text)              t
 grant execute on function public.my_reactions(bigint[], text)                  to anon, authenticated;
 grant execute on function public.delete_monument(int)                       to authenticated;
 grant execute on function public.draft_set(text, text, jsonb)               to authenticated;
+grant execute on function public.pin_my_discussion(bigint, double precision, double precision, boolean) to authenticated;
 grant execute on function public.draft_publish()                            to authenticated;
 grant execute on function public.draft_discard()                            to authenticated;
 grant execute on function public.restore_memory(bigint)                     to authenticated;

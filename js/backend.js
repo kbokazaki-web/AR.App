@@ -461,7 +461,7 @@ export async function undoAssetDraft(name) {
 // ---------------------------------------------------------------------------
 export const SETTINGS_DEFAULTS = {
   main_monument_visible: true, allow_main_memories: true, allow_discussions: true, allow_discussion_memories: true,
-  allow_pinning: true, allow_nearby_altars: true, allow_altar_resize: true, allow_photos: true, allow_documents: true, allow_reactions: true,
+  allow_pinning: true, allow_nearby_altars: true, allow_altar_resize: true, pin_after_memories: 10, allow_photos: true, allow_documents: true, allow_reactions: true,
   allow_signups: true, approve_photos: true, approve_discussions: false, approve_all_memories: false,
 };
 let settingsCache = null;
@@ -544,6 +544,18 @@ async function removePhotosOfDiscussion(id) {
   const { data } = await supabase.from('memories').select('image_path').eq('discussion_id', id).not('image_path', 'is', null);
   const paths = (data ?? []).map((r) => r.image_path).filter(Boolean);
   if (paths.length) await supabase.storage.from(PHOTO_BUCKET).remove(paths);
+}
+
+/**
+ * Creators (signed in): pin your discussion to a spot, once it has enough memories
+ * (settings.pin_after_memories). Pass null to unpin.
+ */
+export async function pinMyDiscussion(id, spot) {
+  const { error } = await supabase.rpc('pin_my_discussion', {
+    p_discussion_id: id,
+    p_latitude: spot?.lat ?? null, p_longitude: spot?.lon ?? null, p_indoor: Boolean(spot?.indoor),
+  });
+  if (error) throw error;
 }
 
 export async function deleteMyDiscussion(id) {

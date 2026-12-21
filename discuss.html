@@ -16,7 +16,7 @@
 
     <!-- Start a discussion -->
     <div class="card" id="start-card" hidden>
-      <p class="small muted" style="margin:0 0 10px" id="start-blurb">Got something to talk about? Make a discussion: give it a topic and it becomes a relic people can open on a table near them, or find where you pin it. Others add their thoughts, memories and reactions, and show how they feel about it.</p>
+      <p class="small muted" style="margin:0 0 10px" id="start-blurb">Got something to talk about? Make a discussion: give it a topic and it becomes a relic people can open on a table near them. Once enough people join in, you can pin it to a spot. Others add their thoughts, memories and reactions, and show how they feel about it.</p>
       <button class="primary block" id="start-open" type="button">Make a discussion</button>
       <section id="start-form" hidden>
         <h2 style="margin-top:4px">Make a discussion</h2>
@@ -27,6 +27,7 @@
         <textarea id="d-topic" maxlength="1500" placeholder="Explain the topic in a few sentences..."></textarea>
         <div class="counter" id="d-counter">0 / 1,500</div>
 
+        <p class="small muted" id="pin-later-note" hidden></p>
         <div id="pin-wrap">
           <label class="check"><input type="checkbox" id="d-pin"> Also pin it to where I'm standing now</label>
           <p class="small muted">Optional. People can always open it on a table near them; pinning also places it at this spot, like the main monument.</p>
