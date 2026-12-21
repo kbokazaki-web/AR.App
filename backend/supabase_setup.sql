@@ -517,6 +517,191 @@ drop policy if exists "reaction types: team changes"   on public.reaction_types;
 create policy "reaction types: everyone reads" on public.reaction_types for select using (true);
 create policy "reaction types: team changes"   on public.reaction_types for update to authenticated using (public.is_staff()) with check (public.is_staff());
 
+-- ---------------------------------------------------------------------------
+-- Drafts: changes made on the team page (switches, colours, reaction emoji, models, monuments)
+-- wait here until someone presses Publish. Team members can preview the site with them first.
+-- changes = { settings: {key: bool}, emotions: {key: {color}}, scales: {level: {color, label}},
+--             reactions: {key: {emoji}}, assets: {name: {path, size_bytes} | {removed: true}},
+--             monuments: {id: {title, mounted, latitude, ...}} }
+-- ---------------------------------------------------------------------------
+create table if not exists public.site_draft (
+  id         int primary key default 1 check (id = 1),
+  changes    jsonb not null default '{}',
+  updated_at timestamptz not null default now(),
+  updated_by uuid
+);
+insert into public.site_draft (id) values (1) on conflict (id) do nothing;
+alter table public.site_draft enable row level security;
+revoke all on public.site_draft from anon, authenticated;
+grant select on public.site_draft to authenticated;
+drop policy if exists "draft: team reads" on public.site_draft;
+create policy "draft: team reads" on public.site_draft for select to authenticated using (public.is_staff());
+
+-- Who may change which part: models and monuments are owners only (as on the live site).
+create or replace function private.draft_allowed(p_section text)
+returns void
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if p_section not in ('settings', 'emotions', 'scales', 'reactions', 'assets', 'monuments') then
+    raise exception 'Unknown kind of change.';
+  end if;
+  if p_section in ('assets', 'monuments') then
+    if not public.is_owner() then raise exception 'Only owners can change models and monuments.'; end if;
+  elsif not public.is_staff() then
+    raise exception 'Only the team can do that.';
+  end if;
+end;
+$$;
+
+revoke all on function private.draft_allowed(text) from public, anon, authenticated;
+
+-- Team: save one change to the draft (p_value null = drop it, back to the live value).
+create or replace function public.draft_set(p_section text, p_key text, p_value jsonb)
+returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_changes jsonb;
+  v_key     text;
+begin
+  perform private.draft_allowed(p_section);
+  -- The thing being changed must exist, and the value must look right.
+  if p_section = 'settings' then
+    if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'site_settings'
+                   and column_name = p_key and data_type = 'boolean') then raise exception 'Unknown setting.'; end if;
+    if p_value is not null and jsonb_typeof(p_value) <> 'boolean' then raise exception 'Settings are on or off.'; end if;
+  elsif p_section = 'emotions' then
+    if not exists (select 1 from public.emotions where key = p_key) then raise exception 'Unknown emotion.'; end if;
+  elsif p_section = 'scales' then
+    if p_key !~ '^[1-8]$' then raise exception 'Unknown slider step.'; end if;
+  elsif p_section = 'reactions' then
+    if not exists (select 1 from public.reaction_types where key = p_key) then raise exception 'Unknown reaction.'; end if;
+    if p_value is not null and char_length(coalesce(p_value->>'emoji', '')) not between 1 and 16 then raise exception 'Pick an emoji.'; end if;
+  elsif p_section = 'assets' then
+    if p_key not in ('monument', 'monument_float', 'memory', 'altar', 'altar_float') then raise exception 'Unknown model.'; end if;
+    if p_value is not null and not (p_value ? 'removed') and coalesce(p_value->>'path', '') !~ ('^' || p_key || '-[0-9]+\.glb$') then
+      raise exception 'That upload didn’t work. Try again.';
+    end if;
+  elsif p_section = 'monuments' then
+    if not exists (select 1 from public.statue where id::text = p_key) then raise exception 'That monument no longer exists.'; end if;
+    if p_value is not null then
+      for v_key in select jsonb_object_keys(p_value) loop
+        if v_key not in ('title', 'mounted', 'latitude', 'longitude', 'heading_deg', 'heading_known', 'location_hint', 'indoor') then
+          raise exception 'Unknown monument field.';
+        end if;
+      end loop;
+      if p_value ? 'title' and char_length(trim(p_value->>'title')) not between 1 and 80 then raise exception 'Names are 1 to 80 characters.'; end if;
+    end if;
+  end if;
+  if p_section in ('emotions', 'scales') and p_value is not null then
+    if p_value ? 'color' and coalesce(p_value->>'color', '') !~ '^#[0-9a-fA-F]{6}$' then raise exception 'That isn’t a colour.'; end if;
+    if p_value ? 'label' and char_length(trim(p_value->>'label')) not between 1 and 30 then raise exception 'Names are 1 to 30 characters.'; end if;
+  end if;
+
+  update public.site_draft d
+     set changes = case
+           when p_value is null then d.changes #- array[p_section, p_key]
+           else jsonb_set(
+             d.changes || jsonb_build_object(p_section, coalesce(d.changes->p_section, '{}'::jsonb)),
+             array[p_section, p_key],
+             case when p_section in ('emotions', 'scales', 'reactions', 'monuments')
+                       and jsonb_typeof(d.changes->p_section->p_key) = 'object'
+                  then (d.changes->p_section->p_key) || p_value   -- add to earlier changes to the same thing
+                  else p_value end)
+         end,
+         updated_at = now(), updated_by = auth.uid()
+   where d.id = 1
+  returning d.changes into v_changes;
+  -- Tidy: drop empty sections.
+  update public.site_draft d set changes = (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from jsonb_each(d.changes) as e(k, v) where v <> '{}'::jsonb)
+   where d.id = 1 returning d.changes into v_changes;
+  return v_changes;
+end;
+$$;
+
+-- Team: make every draft change live at once. Returns the old model files the website should delete.
+create or replace function public.draft_publish()
+returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  c        jsonb;
+  k        text;
+  v        jsonb;
+  v_old    text;
+  v_remove text[] := '{}';
+begin
+  if not public.is_staff() then raise exception 'Only the team can publish.'; end if;
+  select changes into c from public.site_draft where id = 1 for update;
+  if coalesce(c->'assets', '{}') <> '{}' or coalesce(c->'monuments', '{}') <> '{}' then
+    if not public.is_owner() then raise exception 'These changes include models or monuments, so an owner needs to publish them.'; end if;
+  end if;
+
+  for k, v in select * from jsonb_each(coalesce(c->'settings', '{}')) loop
+    if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'site_settings'
+               and column_name = k and data_type = 'boolean') then
+      execute format('update public.site_settings set %I = $1, updated_at = now() where id = 1', k) using (v::text)::boolean;
+    end if;
+  end loop;
+  for k, v in select * from jsonb_each(coalesce(c->'emotions', '{}')) loop
+    update public.emotions set color = coalesce(v->>'color', color), label = coalesce(nullif(trim(v->>'label'), ''), label), updated_at = now()
+     where key = k;
+  end loop;
+  for k, v in select * from jsonb_each(coalesce(c->'scales', '{}')) loop
+    update public.scale_colors set color = coalesce(v->>'color', color), label = coalesce(nullif(trim(v->>'label'), ''), label), updated_at = now()
+     where level = k::int;
+  end loop;
+  for k, v in select * from jsonb_each(coalesce(c->'reactions', '{}')) loop
+    update public.reaction_types set emoji = coalesce(v->>'emoji', emoji), updated_at = now() where key = k;
+  end loop;
+  for k, v in select * from jsonb_each(coalesce(c->'assets', '{}')) loop
+    select path into v_old from public.site_assets where name = k;
+    if v ? 'removed' then
+      delete from public.site_assets where name = k;
+    else
+      insert into public.site_assets (name, path, size_bytes, updated_at)
+      values (k, v->>'path', (v->>'size_bytes')::bigint, now())
+      on conflict (name) do update set path = excluded.path, size_bytes = excluded.size_bytes, updated_at = now();
+    end if;
+    if v_old is not null and v_old is distinct from v->>'path' then v_remove := array_append(v_remove, v_old); end if;
+  end loop;
+  for k, v in select * from jsonb_each(coalesce(c->'monuments', '{}')) loop
+    update public.statue set
+      title         = coalesce(nullif(trim(v->>'title'), ''), title),
+      mounted       = coalesce((v->>'mounted')::boolean, mounted),
+      latitude      = case when v ? 'latitude'  then (v->>'latitude')::double precision  else latitude end,
+      longitude     = case when v ? 'longitude' then (v->>'longitude')::double precision else longitude end,
+      heading_deg   = coalesce((v->>'heading_deg')::double precision, heading_deg),
+      heading_known = coalesce((v->>'heading_known')::boolean, heading_known),
+      location_hint = coalesce(v->>'location_hint', location_hint),
+      indoor        = coalesce((v->>'indoor')::boolean, indoor),
+      updated_at    = now()
+    where id = k::int;
+  end loop;
+
+  update public.site_draft set changes = '{}', updated_at = now(), updated_by = auth.uid() where id = 1;
+  return jsonb_build_object('remove_files', to_jsonb(v_remove));
+end;
+$$;
+
+-- Team: throw the draft away. Returns the draft-only model files the website should delete.
+create or replace function public.draft_discard()
+returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  c jsonb;
+  v_files text[];
+begin
+  if not public.is_staff() then raise exception 'Only the team can do that.'; end if;
+  select changes into c from public.site_draft where id = 1 for update;
+  if coalesce(c->'assets', '{}') <> '{}' or coalesce(c->'monuments', '{}') <> '{}' then
+    if not public.is_owner() then raise exception 'These changes include models or monuments, so an owner needs to discard them.'; end if;
+  end if;
+  select coalesce(array_agg(value->>'path'), '{}') into v_files
+    from jsonb_each(coalesce(c->'assets', '{}')) where value ? 'path';
+  update public.site_draft set changes = '{}', updated_at = now(), updated_by = auth.uid() where id = 1;
+  return jsonb_build_object('remove_files', to_jsonb(v_files));
+end;
+$$;
+
 
 -- ---------------------------------------------------------------------------
 -- Visitors: add a memory. Returns 'approved' or 'pending'.
@@ -1084,6 +1269,7 @@ begin
   delete from private.memory_reports where memory_id in (select id from public.memories where monument_id = p_monument_id);
   delete from private.memory_posters where memory_id in (select id from public.memories where monument_id = p_monument_id);
   delete from public.statue where id = p_monument_id;
+  update public.site_draft set changes = changes #- array['monuments', p_monument_id::text] where id = 1;
 end;
 $$;
 
@@ -1176,6 +1362,9 @@ begin
   foreach f in array array[
     'public.add_memory(text, text, text, text, text, text, text, bigint, smallint, int)',
     'public.delete_monument(int)',
+    'public.draft_set(text, text, jsonb)',
+    'public.draft_publish()',
+    'public.draft_discard()',
     'public.report_memory(bigint, text)',
     'public.edit_my_memory(bigint, text, text, text, text, smallint)',
     'public.create_discussion(text, text, double precision, double precision, boolean)',
@@ -1213,6 +1402,9 @@ grant execute on function public.report_discussion(bigint, text)               t
 grant execute on function public.react_memory(bigint, text, text)              to anon, authenticated;
 grant execute on function public.my_reactions(bigint[], text)                  to anon, authenticated;
 grant execute on function public.delete_monument(int)                       to authenticated;
+grant execute on function public.draft_set(text, text, jsonb)               to authenticated;
+grant execute on function public.draft_publish()                            to authenticated;
+grant execute on function public.draft_discard()                            to authenticated;
 grant execute on function public.restore_memory(bigint)                     to authenticated;
 grant execute on function public.delete_memory(bigint)                      to authenticated;
 grant execute on function public.restore_discussion(bigint)                 to authenticated;

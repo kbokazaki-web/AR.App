@@ -18,14 +18,23 @@ export async function fetchStatue(id = null) {
   query = id ? query.eq('id', id) : query.order('id').limit(1);
   const { data, error } = await query.maybeSingle();
   if (error) throw error;
-  return data;
+  const d = (await overlay())?.monuments || {};
+  return data && d[data.id] ? { ...data, ...d[data.id], _draft: true } : data;
 }
 
 /** All main monuments, oldest first. */
 export async function fetchMonuments() {
   const { data, error } = await supabase.from('statue').select('*').order('id');
   if (error) throw error;
-  return data ?? [];
+  const d = (await overlay())?.monuments || {};
+  return (data ?? []).map((m) => (d[m.id] ? { ...m, ...d[m.id], _draft: true } : m));
+}
+
+/** Owners: change a monument (name, place, facing, hint, indoor, mounted) in the draft. */
+export async function saveMonument(id, changes) {
+  const draft = await draftSet('monuments', id, changes);
+  const { data } = await supabase.from('statue').select('*').eq('id', id).maybeSingle();
+  return { ...(data || {}), ...(draft.monuments?.[id] || {}), _draft: true };
 }
 
 /** Owners: a new (unmounted) monument. Returns its row. */
@@ -270,6 +279,100 @@ export async function deleteMyAccount() {
 }
 
 // ---------------------------------------------------------------------------
+// Drafts: team page changes (switches, colours, reaction emoji, models, monuments) are saved to a
+// draft first. Team members can preview the site with the draft (any page with ?preview=draft),
+// then Publish makes it all live at once. Visitors never see the draft.
+// ---------------------------------------------------------------------------
+const PREVIEW_KEY = 'memoryspace.previewDraft';
+let draftOverlay = false;
+let draftCache = null;
+try {
+  const q = new URLSearchParams(location.search).get('preview');
+  if (q === 'draft') sessionStorage.setItem(PREVIEW_KEY, '1');
+  if (q === 'live') sessionStorage.removeItem(PREVIEW_KEY);
+  draftOverlay = sessionStorage.getItem(PREVIEW_KEY) === '1';
+} catch {}
+
+/** True when this page shows the draft (preview mode, or the team page). */
+export function showingDraft() { return draftOverlay; }
+/** The team page always shows the draft, so the forms show what will be published. */
+export function setDraftOverlay(on) { draftOverlay = on; }
+
+/** The draft's changes ({} when there are none, or for anyone not on the team). */
+export async function fetchDraft({ fresh = true } = {}) {
+  if (draftCache && !fresh) return draftCache;
+  try {
+    const { data, error } = await supabase.from('site_draft').select('changes, updated_at').eq('id', 1).maybeSingle();
+    if (error) throw error;
+    draftCache = data?.changes || {};
+    draftCache.__updated = data?.updated_at || null;
+  } catch {
+    draftCache = {};
+  }
+  return draftCache;
+}
+
+async function overlay() {
+  return draftOverlay ? fetchDraft({ fresh: true }) : null;
+}
+
+/** Number of separate changes in the draft. */
+export function draftCount(changes) {
+  return ['settings', 'emotions', 'scales', 'reactions', 'assets', 'monuments']
+    .reduce((n, k) => n + Object.keys(changes?.[k] || {}).length, 0);
+}
+
+async function draftSet(section, key, value) {
+  const { data, error } = await supabase.rpc('draft_set', { p_section: section, p_key: String(key), p_value: value });
+  if (error) throw error;
+  draftCache = data || {};
+  window.dispatchEvent(new CustomEvent('draftchange', { detail: draftCache }));
+  return draftCache;
+}
+
+/** Team: make every draft change live. */
+export async function publishDraft() {
+  const { data, error } = await supabase.rpc('draft_publish');
+  if (error) throw error;
+  const files = data?.remove_files || [];
+  if (files.length) await supabase.storage.from('site-assets').remove(files);
+  draftCache = {};
+  window.dispatchEvent(new CustomEvent('draftchange', { detail: draftCache }));
+}
+
+/** Team: throw the draft away (and any models uploaded only to it). */
+export async function discardDraft() {
+  const { data, error } = await supabase.rpc('draft_discard');
+  if (error) throw error;
+  const files = data?.remove_files || [];
+  if (files.length) await supabase.storage.from('site-assets').remove(files);
+  draftCache = {};
+  window.dispatchEvent(new CustomEvent('draftchange', { detail: draftCache }));
+}
+
+// Preview mode on the public pages: a bar at the top, with a way out.
+if (draftOverlay && typeof document !== 'undefined' && !/owner\.html$/.test(location.pathname)) {
+  const showBar = async () => {
+    const changes = await fetchDraft();
+    const n = draftCount(changes);
+    const bar = document.createElement('div');
+    bar.className = 'preview-bar';
+    bar.setAttribute('role', 'status');
+    bar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:max(8px,env(safe-area-inset-top));z-index:2000;'
+      + 'background:#ffcf6b;color:#231a05;border-radius:999px;padding:6px 8px 6px 14px;font:600 13px/1.3 system-ui,sans-serif;'
+      + 'display:flex;gap:10px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.35);max-width:calc(100vw - 16px)';
+    bar.textContent = n ? `Preview: ${n} unpublished ${n === 1 ? 'change' : 'changes'}` : 'Preview: nothing unpublished (or not signed in as team)';
+    const exit = document.createElement('a');
+    exit.textContent = 'Exit';
+    exit.href = `${location.pathname}?${new URLSearchParams([...new URLSearchParams(location.search)].filter(([k]) => k !== 'preview')).toString()}${location.search ? '&' : ''}preview=live`.replace('?&', '?');
+    exit.style.cssText = 'background:#231a05;color:#ffcf6b;border-radius:999px;padding:4px 12px;text-decoration:none';
+    bar.appendChild(exit);
+    document.body.appendChild(bar);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showBar); else showBar();
+}
+
+// ---------------------------------------------------------------------------
 // Emotions: each has a colour the team can change
 // ---------------------------------------------------------------------------
 let emotionList = [];
@@ -279,7 +382,8 @@ export async function fetchEmotions({ fresh = false } = {}) {
   if (emotionList.length && !fresh) return emotionList;
   const { data, error } = await supabase.from('emotions').select('key, label, color, sort').order('sort');
   if (error) throw error;
-  emotionList = data ?? [];
+  const d = (await overlay())?.emotions || {};
+  emotionList = (data ?? []).map((e) => (d[e.key] ? { ...e, ...d[e.key], _draft: true } : e));
   return emotionList;
 }
 
@@ -288,11 +392,10 @@ export function emotionInfo(key) {
   return emotionList.find((e) => e.key === key) || null;
 }
 
+/** Team: saved to the draft (Publish makes it live). */
 export async function setEmotionColor(key, color) {
-  const { data, error } = await supabase.from('emotions').update({ color, updated_at: new Date().toISOString() }).eq('key', key).select();
-  if (error) throw error;
-  if (!data?.length) throw new Error('Only the team can change colours.');
-  emotionList = emotionList.map((e) => (e.key === key ? { ...e, color } : e));
+  await draftSet('emotions', key, { color });
+  emotionList = emotionList.map((e) => (e.key === key ? { ...e, color, _draft: true } : e));
 }
 
 // ---------------------------------------------------------------------------
@@ -308,28 +411,49 @@ export async function fetchSiteAssets() {
   for (const row of data ?? []) {
     out[row.name] = { ...row, url: supabase.storage.from(ASSET_BUCKET).getPublicUrl(row.path).data.publicUrl };
   }
+  const d = (await overlay())?.assets || {};
+  for (const [name, v] of Object.entries(d)) {
+    if (v.removed) { delete out[name]; continue; }
+    out[name] = { name, path: v.path, size_bytes: v.size_bytes, updated_at: draftCache?.__updated, _draft: true,
+      url: supabase.storage.from(ASSET_BUCKET).getPublicUrl(v.path).data.publicUrl };
+  }
   return out;
+}
+
+/** What the draft does to each model: { name: 'new' | 'removed' }. */
+export async function draftAssetChanges() {
+  const d = (await fetchDraft())?.assets || {};
+  return Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.removed ? 'removed' : 'new']));
 }
 
 /** Owners: upload a .glb as the monument or the memory object, replacing the previous one. */
 export async function uploadSiteAsset(name, file) {
   const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
   if (String.fromCharCode(...head) !== 'glTF') throw new Error('That isn’t a .glb file. In Unreal, export as glTF binary (.glb).');
-  const previous = (await fetchSiteAssets())[name];
+  // Saved to the draft: the file is uploaded now, and goes live when the draft is published.
+  const earlierDraft = (await fetchDraft())?.assets?.[name]?.path;
   const path = `${name}-${Date.now()}.glb`;
   const { error: upError } = await supabase.storage.from(ASSET_BUCKET).upload(path, file, { contentType: 'model/gltf-binary', upsert: false });
   if (upError) throw upError;
-  const { error } = await supabase.from('site_assets').upsert({ name, path, size_bytes: file.size, updated_at: new Date().toISOString() });
-  if (error) { await supabase.storage.from(ASSET_BUCKET).remove([path]); throw error; }
-  if (previous?.path) await supabase.storage.from(ASSET_BUCKET).remove([previous.path]);
+  try { await draftSet('assets', name, { path, size_bytes: file.size }); }
+  catch (err) { await supabase.storage.from(ASSET_BUCKET).remove([path]); throw err; }
+  if (earlierDraft) await supabase.storage.from(ASSET_BUCKET).remove([earlierDraft]);
 }
 
 /** Owners: go back to the default (assets/ folder file, or the built-in placeholder). */
 export async function removeSiteAsset(name) {
-  const previous = (await fetchSiteAssets())[name];
-  const { error } = await supabase.from('site_assets').delete().eq('name', name);
-  if (error) throw error;
-  if (previous?.path) await supabase.storage.from(ASSET_BUCKET).remove([previous.path]);
+  // In the draft: drop a not-yet-published upload, or mark the live one to be removed on Publish.
+  const earlierDraft = (await fetchDraft())?.assets?.[name]?.path;
+  const { data } = await supabase.from('site_assets').select('name').eq('name', name).maybeSingle();
+  await draftSet('assets', name, data ? { removed: true } : null);
+  if (earlierDraft) await supabase.storage.from(ASSET_BUCKET).remove([earlierDraft]);
+}
+
+/** Owners: undo the draft change to a model (keep the live one). */
+export async function undoAssetDraft(name) {
+  const earlierDraft = (await fetchDraft())?.assets?.[name]?.path;
+  await draftSet('assets', name, null);
+  if (earlierDraft) await supabase.storage.from(ASSET_BUCKET).remove([earlierDraft]);
 }
 
 // ---------------------------------------------------------------------------
@@ -348,18 +472,18 @@ export async function fetchSettings({ fresh = false } = {}) {
   try {
     const { data, error } = await supabase.from('site_settings').select('*').eq('id', 1).maybeSingle();
     if (error) throw error;
-    settingsCache = { ...SETTINGS_DEFAULTS, ...(data || {}) };
+    settingsCache = { ...SETTINGS_DEFAULTS, ...(data || {}), ...((await overlay())?.settings || {}) };
   } catch {
     settingsCache = { ...SETTINGS_DEFAULTS };
   }
   return settingsCache;
 }
 
+/** Team: saved to the draft (Publish makes it live). Switching back to the live value drops it. */
 export async function saveSetting(key, value) {
-  const { data, error } = await supabase.from('site_settings').update({ [key]: value, updated_at: new Date().toISOString() }).eq('id', 1).select();
-  if (error) throw error;
-  if (!data?.length) throw new Error('Only the team can change settings.');
-  settingsCache = { ...SETTINGS_DEFAULTS, ...data[0] };
+  const { data } = await supabase.from('site_settings').select(key).eq('id', 1).maybeSingle();
+  await draftSet('settings', key, data && data[key] === value ? null : value);
+  settingsCache = { ...(settingsCache || SETTINGS_DEFAULTS), [key]: value };
   return settingsCache;
 }
 
@@ -468,20 +592,20 @@ export async function fetchScaleColors({ fresh = false } = {}) {
   if (scaleList.length && !fresh) return scaleList;
   const { data, error } = await supabase.from('scale_colors').select('level, label, color').order('level');
   if (error) throw error;
-  scaleList = data ?? [];
+  const d = (await overlay())?.scales || {};
+  scaleList = (data ?? []).map((s) => (d[s.level] ? { ...s, ...d[s.level], _draft: true } : s));
   return scaleList;
 }
 export function scaleInfo(level) {
   return scaleList.find((s) => s.level === Number(level)) || null;
 }
+/** Team: saved to the draft (Publish makes it live). */
 export async function setScaleColor(level, { color, label }) {
-  const changes = { updated_at: new Date().toISOString() };
+  const changes = {};
   if (color) changes.color = color;
   if (label) changes.label = label;
-  const { data, error } = await supabase.from('scale_colors').update(changes).eq('level', level).select();
-  if (error) throw error;
-  if (!data?.length) throw new Error('Only the team can change colours.');
-  scaleList = scaleList.map((s) => (s.level === level ? { ...s, ...changes } : s));
+  await draftSet('scales', level, changes);
+  scaleList = scaleList.map((s) => (s.level === level ? { ...s, ...changes, _draft: true } : s));
 }
 
 // ---------------------------------------------------------------------------
@@ -492,7 +616,8 @@ export async function fetchReactionTypes({ fresh = false } = {}) {
   if (reactionList.length && !fresh) return reactionList;
   const { data, error } = await supabase.from('reaction_types').select('key, emoji, label, color, sort').order('sort');
   if (error) throw error;
-  reactionList = data ?? [];
+  const d = (await overlay())?.reactions || {};
+  reactionList = (data ?? []).map((r) => (d[r.key] ? { ...r, ...d[r.key], _draft: true } : r));
   return reactionList;
 }
 export function reactionTypes() { return reactionList; }
@@ -504,11 +629,10 @@ export async function setReactionColor(key, color) {
   reactionList = reactionList.map((r) => (r.key === key ? { ...r, color } : r));
 }
 
+/** Team: saved to the draft (Publish makes it live). */
 export async function setReactionEmoji(key, emoji) {
-  const { data, error } = await supabase.from('reaction_types').update({ emoji, updated_at: new Date().toISOString() }).eq('key', key).select();
-  if (error) throw error;
-  if (!data?.length) throw new Error('Only the team can change reactions.');
-  reactionList = reactionList.map((r) => (r.key === key ? { ...r, emoji } : r));
+  await draftSet('reactions', key, { emoji });
+  reactionList = reactionList.map((r) => (r.key === key ? { ...r, emoji, _draft: true } : r));
 }
 
 /** A random id kept on this device, so people without an account count once per reaction. */

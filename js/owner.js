@@ -2,6 +2,7 @@
 // Moderators: moderate only. Signed-in accounts that aren't on the team can join with an invite code.
 import { supabase, emotionInfo, scaleInfo, fetchMonuments, createMonument, deleteMonument, monumentLinks, isConfigured, friendlyError, approveMemory, rejectMemory, restoreMemory, deleteMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset,
   fetchSettings, saveSetting, fetchScaleColors, setScaleColor, fetchReactionTypes, setReactionEmoji,
+  setDraftOverlay, fetchDraft, draftCount, publishDraft, discardDraft, saveMonument, draftAssetChanges, undoAssetDraft,
   approveDiscussion, rejectDiscussion, restoreDiscussion, deleteDiscussion, discussionLinks } from './backend.js';
 import { compassText, moveByMeters } from './geo.js';
 import { renderQrs } from './share.js';
@@ -9,6 +10,10 @@ import { openReader, closeReader, formatDate, el, emotionTag, feelingTag } from 
 
 const $ = (id) => document.getElementById(id);
 const L = window.L; // Leaflet (loaded by owner.html)
+
+// This page shows (and edits) the draft: changes wait there until Publish.
+setDraftOverlay(true);
+const DRAFT_NOTE = 'Saved to the draft: preview it, then Publish to make it live.';
 
 let statue = null;
 let role = null;
@@ -110,18 +115,13 @@ $('use-location').addEventListener('click', () => {
 async function saveStatue(changes, successText) {
   if (!statue) return;
   status('save-status', 'Saving...');
-  const { data, error } = await supabase
-    .from('statue')
-    .update({ ...changes, updated_at: new Date().toISOString() })
-    .eq('id', statue.id)
-    .select();
-  if (error) { status('save-status', friendlyError(error), 'error'); return; }
-  if (!data || data.length === 0) { status('save-status', 'Only owners can move the monument.', 'error'); return; }
-  statue = data[0];
+  try {
+    statue = await saveMonument(statue.id, changes);
+  } catch (error) { status('save-status', friendlyError(error), 'error'); return; }
   monuments = monuments.map((m) => (m.id === statue.id ? statue : m));
   renderMonumentPicker();
   renderMountState();
-  status('save-status', successText, 'ok');
+  status('save-status', `${successText} ${DRAFT_NOTE}`, 'ok');
 }
 
 // ---------------------------------------------------------------------------
@@ -198,12 +198,12 @@ $('save').addEventListener('click', () => {
     heading_known: true,
     location_hint: $('hint').value.trim(),
     indoor: $('indoor').checked,
-  }, 'Mounted. Visitors will see it here within about 20 seconds.');
+  }, 'Mounted here.');
 });
 
 $('unmount').addEventListener('click', () => {
   if (!confirm(`Hide “${statue?.title || 'the monument'}” for everyone? Memories are kept and come back when you mount it again.`)) return;
-  saveStatue({ mounted: false }, 'Unmounted. It no longer appears for visitors.');
+  saveStatue({ mounted: false }, 'Unmounted.');
 });
 
 function renderMountState() {
@@ -214,6 +214,7 @@ function renderMountState() {
     ? `${name} is mounted at ${statue.latitude.toFixed(5)}, ${statue.longitude.toFixed(5)}, facing ${compassText(statue.heading_deg)}.`
     : (role === 'owner' ? `${name} isn't mounted. Place the pin and tap “Mount it here”.` : `${name} isn't mounted yet. An owner places it.`));
   $('save').textContent = statue?.mounted ? 'Move it here' : 'Mount it here';
+  if (statue?._draft) $('mount-state').append(' ', el('span', 'draft-tag', 'Unpublished changes'));
 }
 
 // ---------------------------------------------------------------------------
@@ -571,7 +572,7 @@ async function loadEmotionColors() {
       status('colors-status', `Saving ${e.label}...`);
       try {
         await setEmotionColor(e.key, picker.value.toUpperCase());
-        status('colors-status', `${e.label} is now ${picker.value.toUpperCase()}.`, 'ok');
+        status('colors-status', `${e.label} → ${picker.value.toUpperCase()}. ${DRAFT_NOTE}`, 'ok');
         loadMemories();
       } catch (err) {
         status('colors-status', friendlyError(err), 'error');
@@ -631,7 +632,7 @@ async function loadSettings() {
         status('settings-status', 'Saving...');
         try {
           await saveSetting(key, input.checked);
-          status('settings-status', `${label}: ${input.checked ? 'on' : 'off'}.`, 'ok');
+          status('settings-status', `${label}: ${input.checked ? 'on' : 'off'}. ${DRAFT_NOTE}`, 'ok');
         } catch (err) {
           input.checked = !input.checked;
           status('settings-status', friendlyError(err), 'error');
@@ -669,7 +670,7 @@ async function loadScaleColors() {
     name.setAttribute('aria-label', `Name for step ${lv.level}`);
     const save = async (changes, text) => {
       status('scale-status', 'Saving...');
-      try { await setScaleColor(lv.level, changes); status('scale-status', text, 'ok'); loadMemories(); }
+      try { await setScaleColor(lv.level, changes); status('scale-status', `${text} ${DRAFT_NOTE}`, 'ok'); loadMemories(); }
       catch (err) { status('scale-status', friendlyError(err), 'error'); }
     };
     picker.addEventListener('change', () => save({ color: picker.value.toUpperCase() }, `Step ${lv.level} is now ${picker.value.toUpperCase()}.`));
@@ -699,7 +700,7 @@ async function loadReactionTypes() {
       const v = input.value.trim();
       if (!v) { input.value = t.emoji; return; }
       status('reactions-status', 'Saving...');
-      try { await setReactionEmoji(t.key, v); t.emoji = v; reactionEmoji[t.key] = v; status('reactions-status', `Reaction changed to ${v}.`, 'ok'); }
+      try { await setReactionEmoji(t.key, v); t.emoji = v; reactionEmoji[t.key] = v; status('reactions-status', `Reaction → ${v}. ${DRAFT_NOTE}`, 'ok'); }
       catch (err) { input.value = t.emoji; status('reactions-status', friendlyError(err), 'error'); }
     });
     row.append(input, name);
@@ -794,13 +795,25 @@ function formatSize(bytes) {
 
 async function loadAssets() {
   let assets = {};
-  try { assets = await fetchSiteAssets(); }
+  let pending = {};
+  try { [assets, pending] = await Promise.all([fetchSiteAssets(), draftAssetChanges()]); }
   catch (err) { status('asset-status', friendlyError(err), 'error'); }
   for (const name of ASSET_NAMES) {
     const a = assets[name];
-    $(`asset-${name}-state`).textContent = a
-      ? `Uploaded ${formatDate(a.updated_at)}${a.size_bytes ? ` · ${formatSize(a.size_bytes)}` : ''}.`
-      : ASSET_DEFAULT[name];
+    const state = $(`asset-${name}-state`);
+    state.textContent = a
+      ? `${a._draft ? 'New upload (not published yet)' : `Uploaded ${formatDate(a.updated_at)}`}${a.size_bytes ? ` · ${formatSize(a.size_bytes)}` : ''}.`
+      : (pending[name] === 'removed' ? 'Will go back to the default when published.' : ASSET_DEFAULT[name]);
+    if (pending[name]) {
+      const undo = el('button', 'link-button', 'Undo');
+      undo.type = 'button';
+      undo.addEventListener('click', async () => {
+        try { await undoAssetDraft(name); status('asset-status', `${ASSET_NAME[name]}: back to the live version.`, 'ok'); }
+        catch (err) { status('asset-status', friendlyError(err), 'error'); }
+        loadAssets();
+      });
+      state.append(' ', el('span', 'draft-tag', 'Draft'), ' ', undo);
+    }
     document.querySelector(`[data-remove="${name}"]`).hidden = !a;
   }
 }
@@ -815,7 +828,7 @@ document.querySelectorAll('[data-upload]').forEach((button) => button.addEventLi
   try {
     await uploadSiteAsset(name, file);
     $(`asset-${name}-file`).value = '';
-    status('asset-status', `${ASSET_NAME[name]} uploaded. Open the viewer to check it.`, 'ok');
+    status('asset-status', `${ASSET_NAME[name]} uploaded to the draft. Use “Preview the site” to check it in the viewer, then Publish.`, 'ok');
   } catch (err) {
     status('asset-status', friendlyError(err), 'error');
   } finally {
@@ -826,11 +839,11 @@ document.querySelectorAll('[data-upload]').forEach((button) => button.addEventLi
 
 document.querySelectorAll('[data-remove]').forEach((button) => button.addEventListener('click', async () => {
   const name = button.dataset.remove;
-  if (!confirm(`Remove the uploaded ${ASSET_NAME[name].toLowerCase()}? The viewer goes back to the default.`)) return;
+  if (!confirm(`Remove the uploaded ${ASSET_NAME[name].toLowerCase()}? Once published, the viewer goes back to the default.`)) return;
   button.disabled = true;
   try {
     await removeSiteAsset(name);
-    status('asset-status', 'Removed. The viewer uses the default now.', 'ok');
+    status('asset-status', `Removed in the draft. ${DRAFT_NOTE}`, 'ok');
   } catch (err) {
     status('asset-status', friendlyError(err), 'error');
   } finally {
@@ -925,6 +938,78 @@ $('create-invite').addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------------------
+// Draft bar: what's waiting to be published, Preview, Publish, Discard
+// ---------------------------------------------------------------------------
+const SETTING_NAMES = () => Object.fromEntries(SETTING_GROUPS.flatMap(([, items]) => items.map(([k, label]) => [k, label])));
+
+function describeDraft(c) {
+  const out = [];
+  const names = SETTING_NAMES();
+  for (const [k, v] of Object.entries(c.settings || {})) out.push(`${names[k] || k}: ${v ? 'on' : 'off'}`);
+  for (const [k, v] of Object.entries(c.emotions || {})) out.push(`${emotionInfo(k)?.label || k} colour → ${v.color}`);
+  for (const [k, v] of Object.entries(c.scales || {})) out.push(`Slider step ${k}: ${[v.label && `“${v.label}”`, v.color].filter(Boolean).join(', ')}`);
+  for (const [k, v] of Object.entries(c.reactions || {})) out.push(`Reaction → ${v.emoji}`);
+  for (const [k, v] of Object.entries(c.assets || {})) out.push(`${ASSET_NAME[k] || k}: ${v.removed ? 'back to the default' : 'new upload'}`);
+  for (const [k, v] of Object.entries(c.monuments || {})) {
+    const title = v.title || monuments.find((m) => m.id === Number(k))?.title || `Monument ${k}`;
+    const bits = [];
+    if (v.mounted === true && 'latitude' in v) bits.push('placed / moved');
+    else if (v.mounted === false) bits.push('unmounted');
+    else if ('heading_deg' in v || 'location_hint' in v || 'indoor' in v) bits.push('placement details');
+    if (v.title) bits.push('renamed');
+    out.push(`${title}: ${bits.join(', ') || 'changed'}`);
+  }
+  return out;
+}
+
+async function refreshDraftBar(changes = null) {
+  const c = changes || await fetchDraft();
+  const n = draftCount(c);
+  $('draft-bar').classList.toggle('has-changes', n > 0);
+  $('draft-title').textContent = n ? `${n} unpublished ${n === 1 ? 'change' : 'changes'}` : 'Everything is published';
+  $('draft-text').hidden = n > 0;
+  const list = $('draft-list');
+  list.replaceChildren(...describeDraft(c).map((t) => el('li', null, t)));
+  list.hidden = !n;
+  $('draft-actions').hidden = !n;
+  $('draft-note').hidden = !n;
+  draftPending = n;
+  $('draft-pill').textContent = `${n} unpublished · Review`;
+  updateDraftPill();
+}
+window.addEventListener('draftchange', (e) => refreshDraftBar(e.detail));
+
+// When the draft bar is scrolled out of view, a small button brings you back to it.
+let draftPending = 0;
+let draftBarVisible = true;
+function updateDraftPill() { $('draft-pill').hidden = !draftPending || draftBarVisible || $('tools').hidden; }
+new IntersectionObserver(([entry]) => { draftBarVisible = entry.isIntersecting; updateDraftPill(); }).observe($('draft-bar'));
+$('draft-pill').addEventListener('click', () => $('draft-bar').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+
+$('draft-publish').addEventListener('click', async () => {
+  if (!confirm('Publish these changes? Everyone will see them.')) return;
+  const b = $('draft-publish');
+  b.disabled = true;
+  status('draft-status', 'Publishing...');
+  try {
+    await publishDraft();
+    status('draft-status', 'Published. Visitors see the changes within about 20 seconds.', 'ok');
+    setTimeout(() => location.reload(), 900);
+  } catch (err) { status('draft-status', friendlyError(err), 'error'); }
+  finally { b.disabled = false; }
+});
+
+$('draft-discard').addEventListener('click', async () => {
+  if (!confirm('Throw away all unpublished changes? The live site stays as it is.')) return;
+  status('draft-status', 'Discarding...');
+  try {
+    await discardDraft();
+    status('draft-status', 'Discarded.', 'ok');
+    setTimeout(() => location.reload(), 700);
+  } catch (err) { status('draft-status', friendlyError(err), 'error'); }
+});
+
+// ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
 async function loadTools(user) {
@@ -933,6 +1018,7 @@ async function loadTools(user) {
   $('mount-card').hidden = !isOwner;
   $('team-card').hidden = !isOwner;
   $('models-card').hidden = !isOwner;
+  refreshDraftBar();
   await loadEmotionColors();
   await Promise.all([loadReactionTypes(), loadScaleColors(), loadSettings()]);
 

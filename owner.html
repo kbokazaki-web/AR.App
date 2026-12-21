@@ -45,6 +45,25 @@
         <button class="signout" type="button" style="flex:0">Sign out</button>
       </div>
       <p class="small muted" id="role-line"></p>
+
+      <!-- Draft: team page changes wait here until Publish -->
+      <div class="card draft-bar" id="draft-bar">
+        <div class="draft-head">
+          <span class="draft-dot" aria-hidden="true"></span>
+          <strong id="draft-title">Everything is published</strong>
+        </div>
+        <p class="small muted" id="draft-text">Changes to switches, colours, reactions, models and monuments are saved as a draft first. Preview the site with them, then Publish to make them live.</p>
+        <ul class="small draft-list" id="draft-list" hidden></ul>
+        <div class="row" id="draft-actions" hidden>
+          <a class="button" id="draft-preview" href="index.html?preview=draft" target="_blank" rel="noopener">Preview the site</a>
+          <button type="button" id="draft-discard">Discard</button>
+          <button type="button" class="primary" id="draft-publish">Publish</button>
+        </div>
+        <p class="small muted" style="margin:8px 0 0" id="draft-note" hidden>Previews only show these changes to signed-in team members. Visitors see the live site until you publish.</p>
+        <div id="draft-status" class="status" hidden></div>
+      </div>
+      <button type="button" class="draft-pill" id="draft-pill" hidden></button>
+
       <p class="muted" id="mount-state"></p>
 
       <div class="card" id="mount-card">

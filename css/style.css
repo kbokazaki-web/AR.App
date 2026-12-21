@@ -252,6 +252,20 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 .qr-buttons > [hidden] { display: none; }
 @media (max-width: 420px) { .share-grid { grid-template-columns: 1fr; } }
 
+/* Team page: draft bar */
+.draft-bar { border-color: var(--line); scroll-margin-top: 12px; }
+.draft-pill { position: fixed; right: 14px; bottom: max(14px, env(safe-area-inset-bottom)); z-index: 30; border-radius: 999px;
+  padding: 10px 16px; background: var(--accent); color: var(--accent-ink); font-weight: 700; border: 0; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.draft-pill[hidden] { display: none; }
+.draft-bar.has-changes { border-color: var(--accent); box-shadow: 0 8px 26px rgba(0,0,0,.4); }
+.draft-head { display: flex; align-items: center; gap: 8px; }
+.draft-dot { width: 10px; height: 10px; border-radius: 50%; background: #5fcf8a; flex: none; }
+.draft-bar.has-changes .draft-dot { background: var(--accent); }
+.draft-list { margin: 6px 0 10px; padding-left: 18px; max-height: 9em; overflow: auto; }
+.draft-list li { margin: 2px 0; }
+.draft-tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: .72rem; font-weight: 700;
+  background: rgba(255,207,107,.15); color: var(--accent); vertical-align: middle; }
+
 /* "How it works" links (the tour's own styles are in js/tutorial.js) */
 .how-link { margin: 4px 0 8px; color: var(--accent); font-weight: 600; }
 .brand .how-link { float: right; margin: 0; font-weight: 500; }

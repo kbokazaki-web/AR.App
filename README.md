@@ -23,6 +23,12 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 
 ## Discussions, reactions and site settings
 
+- **Drafts, preview and publish**: changes on the team page (switches, colours, slider labels, reaction emoji,
+  models, monument names and placement) are saved to a draft first. The draft bar at the top of the team page
+  lists them, with **Preview the site** (opens any page with `?preview=draft`: a yellow bar shows you're previewing;
+  only signed-in team members see the draft), **Publish** (all changes go live at once) and **Discard**. Models and
+  monuments need an owner to publish. Moderation (approve/reject/delete), team invites, banned words, creating
+  and deleting monuments still happen straight away.
 - **How it works tour**: a guided walkthrough on the real pages (`js/tutorial.js`): a glowing circle highlights
   each button with a short note, carrying on home → viewer → add a memory → discussions. A pop-up offers it to
   anyone not signed in (once per visit; signed-in people aren't asked); "How it works" links and the viewer's ? button start it any time. Edit the words in `TOURS`.
