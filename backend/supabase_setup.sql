@@ -333,6 +333,13 @@ alter table public.site_settings add column if not exists revisit_days  integer 
 alter table public.site_settings drop constraint if exists site_settings_points_check;
 alter table public.site_settings add constraint site_settings_points_check
   check (visit_points between 1 and 1000 and memory_points between 1 and 1000 and revisit_days between 1 and 365);
+-- Reactions: points for reacting to someone else's memory (once per memory), and the most reaction
+-- points anyone can earn in 24 hours.
+alter table public.site_settings add column if not exists reaction_points          integer not null default 1;
+alter table public.site_settings add column if not exists max_reaction_points_day  integer not null default 20;
+alter table public.site_settings drop constraint if exists site_settings_reaction_points_check;
+alter table public.site_settings add constraint site_settings_reaction_points_check
+  check (reaction_points between 1 and 1000 and max_reaction_points_day between 1 and 1000);
 insert into public.site_settings (id) values (1) on conflict (id) do nothing;
 
 create or replace function private.settings()
@@ -555,7 +562,13 @@ create table if not exists public.point_events (
   created_at timestamptz not null default now()
 );
 create index if not exists point_events_user on public.point_events (user_id, created_at desc);
-create unique index if not exists point_events_memory on public.point_events (memory_id) where memory_id is not null;
+-- Reactions: 1 point per memory reacted to, never twice for the same memory.
+alter table public.point_events drop constraint if exists point_events_kind_check;
+alter table public.point_events add constraint point_events_kind_check check (kind in ('visit', 'memory', 'reaction'));
+drop index if exists public.point_events_memory;
+create unique index if not exists point_events_once on public.point_events (user_id, kind, memory_id) where memory_id is not null;
+-- A memory's bonus only counts if it was added in person (at the monument's or pinned shrine's spot).
+alter table public.memories add column if not exists in_person boolean not null default false;
 alter table public.point_events enable row level security;
 revoke all on public.point_events from anon, authenticated;
 grant select on public.point_events to authenticated;
@@ -617,6 +630,44 @@ language sql stable security definer set search_path = '' as $$
          >= (select pin_after_memories from public.site_settings where id = 1);
 $$;
 
+-- Gives points. Reaction points stay within the daily maximum (max_reaction_points_day over the last
+-- 24 hours). Returns how many were given (0 if the maximum is reached, or it was already rewarded).
+create or replace function private.grant_points(p_user uuid, p_kind text, p_type text, p_place bigint, p_memory bigint, p_points int)
+returns int
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_today int;
+  v_give  int;
+begin
+  v_give := p_points;
+  if p_kind = 'reaction' then
+    select coalesce(sum(points), 0) into v_today from public.point_events
+     where user_id = p_user and kind = 'reaction' and created_at > now() - interval '1 day';
+    v_give := least(p_points, (select max_reaction_points_day from public.site_settings where id = 1) - v_today);
+  end if;
+  if v_give <= 0 then return 0; end if;
+  insert into public.point_events (user_id, kind, place_type, place_id, memory_id, points)
+  values (p_user, p_kind, p_type, p_place, p_memory, v_give)
+  on conflict do nothing;
+  if not found then return 0; end if;
+  return v_give;
+end;
+$$;
+revoke all on function private.grant_points(uuid, text, text, bigint, bigint, int) from public, anon, authenticated;
+
+-- Where a monument or pinned shrine is: (lat, lng), or nulls.
+create or replace function private.place_spot(p_type text, p_id bigint, out lat double precision, out lng double precision)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if p_type = 'monument' then
+    select latitude, longitude into lat, lng from public.statue where id = p_id and mounted;
+  elsif p_type = 'shrine' and private.is_shrine(p_id) then
+    select latitude, longitude into lat, lng from public.discussions where id = p_id and status = 'approved';
+  end if;
+end;
+$$;
+revoke all on function private.place_spot(text, bigint) from public, anon, authenticated;
+
 -- Signed in: a visit (called by the viewer after you've looked at it through the camera at its spot).
 create or replace function public.award_visit(
   p_place_type text, p_place_id bigint, p_latitude double precision, p_longitude double precision,
@@ -630,6 +681,7 @@ declare
   v_dist  double precision;
   v_last  timestamptz;
   v_total bigint;
+  v_given int;
 begin
   if auth.uid() is null then raise exception 'Sign in to collect connection points.'; end if;
   if p_place_type = 'monument' then
@@ -657,9 +709,8 @@ begin
   if v_last is not null and v_last > now() - make_interval(days => v_set.revisit_days) then
     return jsonb_build_object('awarded', false, 'reason', 'soon', 'next_at', v_last + make_interval(days => v_set.revisit_days), 'total', v_total);
   end if;
-  insert into public.point_events (user_id, kind, place_type, place_id, points)
-  values (auth.uid(), 'visit', p_place_type, p_place_id, v_set.visit_points);
-  return jsonb_build_object('awarded', true, 'points', v_set.visit_points, 'total', v_total + v_set.visit_points,
+  v_given := private.grant_points(auth.uid(), 'visit', p_place_type, p_place_id, null, v_set.visit_points);
+  return jsonb_build_object('awarded', true, 'points', v_given, 'total', v_total + v_given,
                             'next_at', now() + make_interval(days => v_set.revisit_days));
 end;
 $$;
@@ -674,7 +725,7 @@ declare
   v_id   bigint;
 begin
   select * into m from public.memories where id = p_memory_id;
-  if not found or m.user_id is null or m.status <> 'approved' then return; end if;
+  if not found or m.user_id is null or m.status <> 'approved' or not m.in_person then return; end if;
   if m.discussion_id is not null then
     if not private.is_shrine(m.discussion_id) then return; end if;
     v_type := 'shrine'; v_id := m.discussion_id;
@@ -685,11 +736,67 @@ begin
   end if;
   if exists (select 1 from public.point_events where user_id = m.user_id and kind = 'memory'
              and place_type = v_type and place_id = v_id and created_at > now() - interval '1 day') then return; end if;
-  insert into public.point_events (user_id, kind, place_type, place_id, memory_id, points)
-  values (m.user_id, 'memory', v_type, v_id, p_memory_id, (select memory_points from public.site_settings where id = 1))
-  on conflict do nothing;
+  perform private.grant_points(m.user_id, 'memory', v_type, v_id, p_memory_id, (select memory_points from public.site_settings where id = 1));
 end;
 $$;
+
+-- Signed in, just after adding a memory: says where you are. If you're at the monument's or pinned
+-- shrine's spot, the memory counts as added in person and gets its bonus (now, or once approved).
+create or replace function public.memory_in_person(p_memory_id bigint, p_latitude double precision, p_longitude double precision,
+                                                   p_accuracy double precision default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  m      public.memories;
+  v_spot record;
+  v_before bigint;
+  v_after  bigint;
+begin
+  if auth.uid() is null then return jsonb_build_object('in_person', false); end if;
+  -- The memory given, or (if none) your most recent one from the last 15 minutes.
+  select * into m from public.memories
+   where user_id = auth.uid() and created_at > now() - interval '15 minutes' and (p_memory_id is null or id = p_memory_id)
+   order by created_at desc limit 1;
+  if not found or p_latitude is null or p_longitude is null then return jsonb_build_object('in_person', false); end if;
+  if m.discussion_id is not null then v_spot := private.place_spot('shrine', m.discussion_id);
+  else v_spot := private.place_spot('monument', m.monument_id); end if;
+  if v_spot.lat is null or private.distance_m(p_latitude, p_longitude, v_spot.lat, v_spot.lng) > 75 + least(coalesce(p_accuracy, 0), 50) then
+    return jsonb_build_object('in_person', false);
+  end if;
+  update public.memories set in_person = true where id = m.id;
+  select coalesce(sum(points), 0) into v_before from public.point_events where user_id = auth.uid();
+  perform private.award_memory_points(m.id);
+  select coalesce(sum(points), 0) into v_after from public.point_events where user_id = auth.uid();
+  return jsonb_build_object('in_person', true, 'points', v_after - v_before, 'pending', m.status <> 'approved', 'total', v_after);
+end;
+$$;
+
+-- Points (reaction_points) for reacting to someone else's memory on a main monument or a shrine
+-- (never twice for the same memory; at most max_reaction_points_day a day).
+create or replace function private.award_reaction_points(p_memory_id bigint)
+returns int
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  m      public.memories;
+  v_type text;
+  v_id   bigint;
+begin
+  if auth.uid() is null then return 0; end if;
+  select * into m from public.memories where id = p_memory_id and status = 'approved';
+  if not found or m.user_id is not distinct from auth.uid() then return 0; end if;
+  if m.discussion_id is not null then
+    if not private.is_shrine(m.discussion_id) then return 0; end if;
+    v_type := 'shrine'; v_id := m.discussion_id;
+  elsif m.monument_id is not null then
+    v_type := 'monument'; v_id := m.monument_id;
+  else
+    return 0;
+  end if;
+  return private.grant_points(auth.uid(), 'reaction', v_type, v_id, p_memory_id,
+                              (select reaction_points from public.site_settings where id = 1));
+end;
+$$;
+revoke all on function private.award_reaction_points(bigint) from public, anon, authenticated;
 
 -- Signed in: claim a reward you've reached (the team then gives it to you and marks it given).
 create or replace function public.claim_reward(p_reward_id bigint)
@@ -1607,6 +1714,7 @@ declare
   v_key    text := 'react:' || private.caller_hash();
   v_mine   boolean;
   v_counts jsonb;
+  v_points int := 0;
 begin
   if not (private.settings()).allow_reactions then raise exception 'CLOSED: Reactions are switched off right now.'; end if;
   if auth.uid() is not null then
@@ -1633,12 +1741,13 @@ begin
   else
     insert into private.memory_reactions (memory_id, reaction, voter) values (p_memory_id, p_reaction, v_voter);
     v_mine := true;
+    v_points := private.award_reaction_points(p_memory_id);   -- connection points (signed in)
   end if;
 
   select coalesce(jsonb_object_agg(reaction, n), '{}'::jsonb) into v_counts
     from (select reaction, count(*) as n from private.memory_reactions where memory_id = p_memory_id group by reaction) c;
   update public.memories set reactions = v_counts where id = p_memory_id;
-  return jsonb_build_object('counts', v_counts, 'mine', v_mine);
+  return jsonb_build_object('counts', v_counts, 'mine', v_mine, 'points', v_points);
 end;
 $$;
 
@@ -1667,6 +1776,7 @@ begin
     'public.draft_set(text, text, jsonb)',
     'public.award_visit(text, bigint, double precision, double precision, double precision)',
     'public.claim_reward(bigint)',
+    'public.memory_in_person(bigint, double precision, double precision, double precision)',
     'public.team_reward_claims()',
     'public.mark_reward_given(bigint, boolean)',
     'public.pin_my_discussion(bigint, double precision, double precision, boolean)',
@@ -1712,6 +1822,7 @@ grant execute on function public.delete_monument(int)                       to a
 grant execute on function public.draft_set(text, text, jsonb)               to authenticated;
 grant execute on function public.award_visit(text, bigint, double precision, double precision, double precision) to authenticated;
 grant execute on function public.claim_reward(bigint)                       to authenticated;
+grant execute on function public.memory_in_person(bigint, double precision, double precision, double precision) to authenticated;
 grant execute on function public.team_reward_claims()                       to authenticated;
 grant execute on function public.mark_reward_given(bigint, boolean)         to authenticated;
 grant execute on function public.pin_my_discussion(bigint, double precision, double precision, boolean) to authenticated;

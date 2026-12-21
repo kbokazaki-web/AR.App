@@ -52,7 +52,7 @@ async function loadPoints() {
     const [p, settings] = await Promise.all([fetchMyPoints(), fetchSettings({ fresh: true })]);
     if (!p) return;
     $('points-total').textContent = `✨ ${p.total.toLocaleString()} ${p.total === 1 ? 'point' : 'points'}`;
-    $('points-how').textContent = `Collect ${settings.visit_points} points each time you look at a main monument or a pinned shrine through your camera at its spot (again every ${settings.revisit_days} ${settings.revisit_days === 1 ? 'day' : 'days'} per place), and ${settings.memory_points} bonus points for adding a memory there (once a day per place).`;
+    $('points-how').textContent = `Collect ${settings.visit_points} points each time you look at a main monument or a pinned shrine through your camera at its spot (again every ${settings.revisit_days} ${settings.revisit_days === 1 ? 'day' : 'days'} per place), ${settings.memory_points} bonus points for adding a memory while you’re there (once a day per place), and ${settings.reaction_points} ${settings.reaction_points === 1 ? 'point' : 'points'} for each of someone else’s memories you react to (up to ${settings.max_reaction_points_day} reaction points a day).`;
     const list = $('rewards-list');
     list.replaceChildren();
     if (!p.rewards.length) list.appendChild(el('p', 'small muted', 'No rewards yet. The team will add some soon.'));
@@ -88,7 +88,8 @@ async function loadPoints() {
     const history = $('points-history');
     history.replaceChildren(...p.events.slice(0, 50).map((e) => {
       const li = el('li');
-      const what = `${e.kind === 'visit' ? 'Visited' : 'Added a memory at'} a ${e.place_type === 'shrine' ? 'shrine' : 'monument'}`;
+      const where = e.place_type === 'shrine' ? 'shrine' : 'monument';
+      const what = e.kind === 'visit' ? `Visited a ${where}` : e.kind === 'reaction' ? `Reacted to a memory at a ${where}` : `Added a memory at a ${where}, in person`;
       li.append(el('span', null, `${what} · ${formatDate(e.created_at)}`), el('strong', null, `+${e.points}`));
       return li;
     }));

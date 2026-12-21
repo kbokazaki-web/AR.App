@@ -493,7 +493,7 @@ export async function undoAssetDraft(name) {
 // ---------------------------------------------------------------------------
 export const SETTINGS_DEFAULTS = {
   main_monument_visible: true, allow_main_memories: true, allow_discussions: true, allow_discussion_memories: true,
-  allow_pinning: true, allow_nearby_altars: true, allow_altar_resize: true, pin_after_memories: 10, monument_glow_after: 5, altar_glow_after: 5, visit_points: 10, memory_points: 5, revisit_days: 7, allow_photos: true, allow_documents: true, allow_reactions: true,
+  allow_pinning: true, allow_nearby_altars: true, allow_altar_resize: true, pin_after_memories: 10, monument_glow_after: 5, altar_glow_after: 5, visit_points: 10, memory_points: 5, revisit_days: 7, reaction_points: 1, max_reaction_points_day: 20, allow_photos: true, allow_documents: true, allow_reactions: true,
   allow_signups: true, approve_photos: true, approve_discussions: false, approve_all_memories: false,
 };
 let settingsCache = null;
@@ -603,6 +603,21 @@ export async function fetchMyPoints() {
   if (err) throw err;
   const list = events.data ?? [];
   return { total: list.reduce((n, e) => n + e.points, 0), events: list, rewards: rewards.data ?? [], claims: claims.data ?? [] };
+}
+
+/**
+ * Signed in, just after adding a memory: if you're at the monument's (or pinned shrine's) spot, it
+ * counts as added in person and earns the bonus. Returns { in_person, points, pending } or null.
+ */
+export async function memoryInPerson() {
+  if (!(await currentUser()) || !navigator.geolocation) return null;
+  const pos = await new Promise((resolve) => navigator.geolocation.getCurrentPosition(resolve, () => resolve(null),
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }));
+  if (!pos) return null;
+  const { data, error } = await supabase.rpc('memory_in_person', {
+    p_memory_id: null, p_latitude: pos.coords.latitude, p_longitude: pos.coords.longitude, p_accuracy: pos.coords.accuracy,
+  });
+  return error ? null : data;
 }
 
 export async function claimReward(id) {

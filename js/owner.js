@@ -657,9 +657,13 @@ async function loadSettings() {
   list.appendChild(numberRow(settings, 'visit_points', 'Points for a visit',
     'For looking at a main monument or a pinned shrine through the camera at its spot (signed in).', 'points'));
   list.appendChild(numberRow(settings, 'memory_points', 'Bonus for adding a memory',
-    'For a memory added at a main monument or a shrine (once a day per place, when it’s approved).', 'points'));
+    'For a memory added in person, at a main monument’s or pinned shrine’s spot (once a day per place, when it’s approved).', 'points'));
   list.appendChild(numberRow(settings, 'revisit_days', 'Days before a repeat visit counts',
     'Visiting the same place again earns points once this many days have passed.', 'days'));
+  list.appendChild(numberRow(settings, 'reaction_points', 'Points for a reaction',
+    'For reacting to someone else’s memory at a main monument or shrine (once per memory; your own memories don’t count).', 'points'));
+  list.appendChild(numberRow(settings, 'max_reaction_points_day', 'Most reaction points a day',
+    'The most points anyone can earn from reactions in 24 hours. Visits and in-person memories aren’t limited by this.', 'points'));
 }
 const NUMBER_SETTINGS = {
   monument_glow_after: 'Main monument glows after',
@@ -668,6 +672,8 @@ const NUMBER_SETTINGS = {
   visit_points: 'Points for a visit',
   memory_points: 'Bonus for adding a memory',
   revisit_days: 'Days before a repeat visit counts',
+  reaction_points: 'Points for a reaction',
+  max_reaction_points_day: 'Most reaction points a day',
 };
 
 /** A number setting (memories needed for something). */
@@ -681,7 +687,7 @@ function numberRow(settings, key, label, help, unit = 'memories') {
   input.max = '1000';
   input.step = '1';
   input.className = 'number-setting';
-  input.value = String(settings[key] ?? { pin_after_memories: 10, visit_points: 10, revisit_days: 7 }[key] ?? 5);
+  input.value = String(settings[key] ?? { pin_after_memories: 10, visit_points: 10, revisit_days: 7, reaction_points: 1, max_reaction_points_day: 20 }[key] ?? 5);
   input.addEventListener('change', async () => {
     const n = Math.round(Number(input.value));
     if (!(n >= 1 && n <= 1000)) { status('settings-status', 'Pick a whole number from 1 to 1,000.', 'error'); return; }

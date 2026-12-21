@@ -1,7 +1,7 @@
 // "Add a memory" page: the QR code points here.
 import {
   addMemory, preparePhoto, isConfigured, friendlyError, currentUser, fetchEmotions,
-  fetchSettings, fetchDiscussion, fetchScaleColors, fetchMonuments,
+  fetchSettings, fetchDiscussion, fetchScaleColors, fetchMonuments, memoryInPerson,
 } from './backend.js';
 import { CONFIG } from './config.js';
 
@@ -293,6 +293,12 @@ $('submit').addEventListener('click', async () => {
       $('done-view').href = `view.html?d=${discussionId}`;
       if (status === 'approved') { $('done-title').textContent = 'Your memory is part of the discussion.'; $('done-view').textContent = 'See it at the altar'; }
       else $('done-view').textContent = 'See the discussion';
+    }
+    if (signedInUser) {
+      memoryInPerson().then((r) => {
+        if (r?.in_person && r.points > 0) $('done-text').textContent += ` ✨ +${r.points} connection points for adding it in person.`;
+        else if (r?.in_person && r.pending) $('done-text').textContent += ' ✨ You’ll get connection points for adding it in person once it’s approved.';
+      }).catch(() => {});
     }
     $('form-page').hidden = true;
     $('done-page').hidden = false;

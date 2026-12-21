@@ -318,3 +318,6 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 .points-note { color: var(--accent, #ffcf6b); margin: 10px 0 0; }
 #altars-tip { margin: 10px 0 0; }
 .shrines-card { border-color: var(--accent, #ffcf6b); box-shadow: 0 0 22px rgba(255, 207, 107, .18); }
+
+.reaction-points { align-self: center; font-size: .8rem; font-weight: 800; color: var(--accent); animation: plus-up 2.2s ease-out forwards; }
+@keyframes plus-up { 0% { opacity: 0; transform: translateY(4px); } 15% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-6px); } }

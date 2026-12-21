@@ -83,6 +83,11 @@ export async function reactionRow(memory, { interactive = true } = {}) {
           Object.assign(counts, result.counts || {});
           memory.reactions = { ...counts };
           if (result.mine) mine.add(`${memory.id}:${t.key}`); else mine.delete(`${memory.id}:${t.key}`);
+          if (result.points > 0) {
+            const plus = el('span', 'reaction-points', `+${result.points} ✨`);
+            row.appendChild(plus);
+            setTimeout(() => plus.remove(), 2200);
+          }
           row.querySelectorAll('button.reaction').forEach((x) => x.dispatchEvent(new Event('redraw')));
         } catch (err) {
           alert(friendlyError(err));
