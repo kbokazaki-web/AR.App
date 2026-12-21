@@ -22,6 +22,9 @@ const STYLE = `.tour-layer { position: fixed; inset: 0; z-index: 1000; }
   padding: 14px 16px 12px; box-shadow: 0 16px 40px rgba(0,0,0,.5); transition: top .35s ease, left .35s ease; }
 .tour-tip h3 { margin: 2px 0 6px; font-size: 1.1rem; }
 .tour-tip .tour-text { margin: 0 0 12px; line-height: 1.45; }
+.tour-tip .tour-list { margin: 0 0 12px; padding-left: 18px; line-height: 1.4; font-size: .9rem; max-height: 46vh; overflow: auto; }
+.tour-tip .tour-list li { margin: 4px 0; }
+.tour-tip .tour-list[hidden], .tour-tip .tour-text[hidden] { display: none; }
 .tour-tip .tag { margin: 0; }
 .tour-nav { display: flex; align-items: center; gap: 8px; }
 .tour-nav .tour-skip { margin-right: auto; color: var(--muted, #a6a3ab); padding-left: 0; }
@@ -54,6 +57,17 @@ function addStyle() {
 addStyle();
 
 const $ = (sel) => document.querySelector(sel);
+const ANDROID = /Android/.test(navigator.userAgent);
+// While placing a relic, the viewer marks how: 'xr' (AR with surface finding, Android Chrome) or 'camera'.
+const placingHow = () => document.body.dataset.placing || (ANDROID ? 'xr' : 'camera');
+
+const PLACING_TIPS = [
+  'Use good light, and a surface with some texture (wood, a tablecloth, a rug). Plain white or shiny tables are hard for a phone to see.',
+  'Stand about an arm’s length back, around 1 m (3 ft), with the surface in view.',
+  'Move your phone slowly and give it a few seconds to find the surface.',
+  'Too big or small for the table? Use Size, or pinch with two fingers.',
+  'Tap the relic to read the topic, and tap a light to read a memory.',
+];
 const visible = (el) => Boolean(el) && !el.closest('[hidden]') && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -110,9 +124,36 @@ const TOURS = {
         text: 'Each discussion is a small relic with a topic. Tap the relic to read its topic.' },
       { target: '#nearby-button', title: 'Put it on a table',
         text: 'Open the relic on a table or the floor in front of you, anywhere.' },
+      { target: '#nearby-button', title: 'How placing works',
+        text: () => (ANDROID
+          ? 'Tap “Place it near me” and allow the camera. Move your phone slowly over a table or the floor: when a ring appears on the surface, tap the screen to set the relic down there.'
+          : 'Tap “Place it near me” and allow the camera and motion. Aim at the table or the floor in front of you, then tap “Place here”: the relic appears about 1 m (3 ft) in front of you.') },
+      { target: '#nearby-button', title: 'Tips for placing', list: PLACING_TIPS },
       { target: '#start-button', title: 'At its spot', text: 'If it’s pinned to a place, see it standing there.' },
       { target: '#demo-button', title: 'Preview', text: 'Or look at it from anywhere.' },
       { target: '#start-share', title: 'Bring others in', text: 'Share the relic’s link or QR code so people can join the discussion.' },
+    ],
+  },
+
+  // While placing a relic near you (opens by itself the first time, and from the ? button).
+  placing: {
+    label: 'Placing the relic',
+    steps: [
+      { target: '#banner', shape: 'box', title: 'Follow the steps here',
+        text: 'This bar tells you what to do next, and changes as you go.' },
+      { target: () => centreBox(0.55, 0.05), title: 'Find a surface',
+        text: () => (placingHow() === 'xr'
+          ? 'Point your phone at a table or the floor and move it slowly. When a ring appears flat on the surface, tap the screen to set the relic down there.'
+          : 'Aim at the spot on a table or the floor in front of you, about 1 m (3 ft) away, and hold steady.') },
+      { target: '#xr-replace', title: () => (placingHow() === 'xr' ? 'Move it' : 'Place here'),
+        text: () => (placingHow() === 'xr'
+          ? 'Not quite right? Tap Move it, then tap a new spot on the ring.'
+          : 'Tap Place here to set it down. Tap it again (it says Move it) to put it somewhere else.') },
+      { target: '#altar-size', shape: 'box', title: 'Make it fit',
+        text: 'Drag to make the relic bigger or smaller for your table or space, or pinch with two fingers. Reset brings back the normal size.' },
+      { target: () => centreBox(0.5, 0.02), title: 'Tips', list: PLACING_TIPS },
+      { target: '#xr-exit', title: 'Done?', text: 'Tap here to leave the camera view.' },
+      { target: '#help-button', title: 'Need this again?', text: 'Tap ? any time to see these tips again.' },
     ],
   },
 
@@ -174,6 +215,7 @@ function buildUi() {
       <p class="tag tour-count"></p>
       <h3 class="tour-title"></h3>
       <p class="tour-text"></p>
+      <ul class="tour-list" hidden></ul>
       <div class="tour-nav">
         <button type="button" class="link-button tour-skip">Skip tour</button>
         <button type="button" class="tour-back">Back</button>
@@ -268,8 +310,13 @@ async function go(index, dir = 1) {
   const last = index === run.steps.length - 1;
   const next = TOURS[run.tour].next;
   ui.querySelector('.tour-count').textContent = `Tour · ${TOURS[run.tour].label}`;
-  ui.querySelector('.tour-title').textContent = step.title;
-  ui.querySelector('.tour-text').textContent = step.text;
+  const val = (v) => (typeof v === 'function' ? v() : v);
+  ui.querySelector('.tour-title').textContent = val(step.title);
+  ui.querySelector('.tour-text').textContent = val(step.text) || '';
+  ui.querySelector('.tour-text').hidden = !step.text;
+  const list = ui.querySelector('.tour-list');
+  list.replaceChildren(...(val(step.list) || []).map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+  list.hidden = !step.list;
   ui.querySelector('.tour-back').hidden = index === 0;
   ui.querySelector('.tour-next').textContent = last ? (next && run.chain ? `${next.label} →` : 'Done') : 'Next';
   ui.querySelector('.tour-skip').hidden = last && !(next && run.chain);
@@ -282,7 +329,8 @@ async function go(index, dir = 1) {
 /** Starts the walkthrough for this page. chain: carry on to the next pages afterwards. */
 export function startTour({ chain = true } = {}) {
   closeWelcome();
-  const tour = page === 'view' && isDiscussionView ? 'viewRelic' : (TOURS[page] ? page : null);
+  const placing = page === 'view' && isDiscussionView && document.body.dataset.placing;
+  const tour = placing ? 'placing' : page === 'view' && isDiscussionView ? 'viewRelic' : (TOURS[page] ? page : null);
   if (!tour) { location.href = 'index.html'; return; }
   if (!ui) buildUi();
   run = { tour, index: 0, steps: TOURS[tour].steps, chain };
@@ -347,6 +395,14 @@ document.addEventListener('click', (e) => {
   if (!trigger || trigger.closest('.tour-layer')) return;
   e.preventDefault();
   startTour();
+});
+
+// The first time someone places a relic on this device, walk them through it.
+const PLACING_SEEN = 'memoryspace.placingTipsSeen';
+window.addEventListener('placementstart', () => {
+  let seenBefore = false;
+  try { seenBefore = localStorage.getItem(PLACING_SEEN) === '1'; localStorage.setItem(PLACING_SEEN, '1'); } catch {}
+  if (!seenBefore && !run) setTimeout(() => startTour({ chain: false }), 900);
 });
 
 // Carrying on from the previous page, or a first visit to the home page.

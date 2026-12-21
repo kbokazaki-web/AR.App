@@ -1363,6 +1363,7 @@ async function startXr() {
     xr.hitSource = null;
     renderer.xr.enabled = false;
     document.body.classList.remove('xr');
+    delete document.body.dataset.placing;
     $('xr-buttons').hidden = true;
     if (xr.reticle) xr.reticle.visible = false;
     monument.position.set(0, 0, 0);
@@ -1374,7 +1375,7 @@ async function startXr() {
 
 // Buttons on the HUD while in AR. Taps on page buttons shouldn't also count as taps in the scene.
 document.addEventListener('beforexrselect', (e) => {
-  if (e.target.closest && e.target.closest('button, a, input, .reader-overlay, .banner, .altar-size')) e.preventDefault();
+  if (e.target.closest && e.target.closest('button, a, input, .reader-overlay, .banner, .altar-size, .tour-layer, .tour-welcome')) e.preventDefault();
 });
 
 // ---------------------------------------------------------------------------
@@ -1615,6 +1616,8 @@ async function startNearby() {
       state.started = true;
       $('start').hidden = true;
       $('xr-replace').textContent = 'Move it';
+      document.body.dataset.placing = 'xr';
+      window.dispatchEvent(new CustomEvent('placementstart', { detail: 'xr' }));
       return;
     } catch (err) {
       console.warn('AR session failed; using the camera view instead.', err);
@@ -1631,6 +1634,8 @@ async function startNearby() {
   $('start').hidden = true;
   $('xr-buttons').hidden = false;
   $('xr-replace').textContent = 'Place here';
+  document.body.dataset.placing = 'camera';
+  window.dispatchEvent(new CustomEvent('placementstart', { detail: 'camera' }));
   $('xr-exit').textContent = 'Exit';
 }
 
