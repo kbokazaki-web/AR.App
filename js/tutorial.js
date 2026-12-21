@@ -86,9 +86,6 @@ const TOURS = {
         text: 'Been moved, or inspired to speak about a moment related to the monument? Add a memory to it. It can be text, a thought or a photo!' },
       { target: '#altars-card', shape: 'box', title: 'Altars',
         text: 'Have something you’re dying to talk about? Start a discussion! It becomes a small altar people can open on a table near them. (Tip: if enough memories are added to a discussion, something special might happen. 👀)' },
-      // Only once someone has unlocked shrines (the card is hidden until then, so this step is skipped).
-      { target: '#shrines-card', shape: 'box', title: 'Shrines',
-        text: 'Just like a monument, but made from beloved discussions. The creator, if logged in, can place the shrine wherever they like. Visit one in person for a special prize, or view it from the comfort of your own home.' },
       { target: '#signin-card', shape: 'box', title: 'Your account (optional)',
         text: 'Create an account if you’d like to edit or delete your memories later. You don’t need one to take part.' },
     ],
@@ -184,9 +181,6 @@ const TOURS = {
     steps: [
       { target: '#start-open', title: 'Altars',
         text: 'Have something you’re dying to talk about? Start a discussion! It becomes a small altar people can open on a table near them. (Tip: if enough memories are added to a discussion, something special might happen. 👀)' },
-      // Only when there's a locked shrine in the list (someone who hasn't joined a discussion yet).
-      { target: '.discussion-item.shrine-locked', shape: 'box', title: 'Something special… 🔒',
-        text: 'This discussion became a shrine! Shrines unlock once you’ve joined a discussion: add a memory to any discussion to see them.' },
       // Only when there's an unlocked shrine in the list.
       { target: '.discussion-item.is-shrine', shape: 'box', title: 'This is a shrine ✨',
         text: 'A beloved discussion that became a shrine: just like a monument. Whoever started it, if logged in, can place it wherever they like. Visit it in person for a special prize, or view it from home.' },

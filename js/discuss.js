@@ -42,19 +42,8 @@ function reportedList() {
   try { return JSON.parse(localStorage.getItem(REPORTED_KEY) || '[]'); } catch { return []; }
 }
 
-// A shrine someone hasn't unlocked yet: a locked teaser (no topic, spot or way in).
-function lockedShrineCard(d) {
-  const card = el('div', 'card discussion-item shrine-locked');
-  const h = el('h3', null, d.title);
-  h.append(' ', el('span', 'shrine-tag locked', '🔒 Shrine'));
-  card.appendChild(h);
-  card.appendChild(el('p', 'small muted', 'A beloved discussion became a shrine. Add a memory to any discussion to unlock shrines.'));
-  return card;
-}
-
 function discussionCard(d, count, settings, canSeeShrines) {
   const shrine = (count || 0) >= (settings.pin_after_memories ?? 10);
-  if (shrine && !canSeeShrines) return lockedShrineCard(d);
   const card = el('div', `card discussion-item${shrine ? ' is-shrine' : ''}`);
   const h = el('h3', null, d.title);
   if (shrine) h.append(' ', el('span', 'shrine-tag', '✨ Shrine'));
@@ -103,7 +92,10 @@ async function loadList(settings) {
   const list = $('discussion-list');
   list.replaceChildren();
   try {
-    const [discussions, counts, canSeeShrines] = await Promise.all([fetchDiscussions(), fetchDiscussionCounts(), shrineAccess()]);
+    const [all, counts, canSeeShrines] = await Promise.all([fetchDiscussions(), fetchDiscussionCounts(), shrineAccess()]);
+    // Shrines only show to people who have joined a discussion (added a memory to one).
+    const need = settings.pin_after_memories ?? 10;
+    const discussions = canSeeShrines ? all : all.filter((d) => (counts[d.id] || 0) < need);
     if (!discussions.length) {
       list.appendChild(el('p', 'small muted', settings.allow_discussions ? 'No discussions yet. Start the first one!' : 'No discussions yet.'));
       return;
@@ -203,7 +195,8 @@ async function boot() {
   const team = role === 'owner' || role === 'moderator';
   $('pin-wrap').hidden = !settings.allow_pinning || !team;
   const later = $('pin-later-note');
-  later.hidden = !settings.allow_pinning || team;
+  // Shrines are only mentioned to people who have joined a discussion.
+  later.hidden = !settings.allow_pinning || team || !(await shrineAccess());
   later.textContent = user
     ? `Once it has ${settings.pin_after_memories} memories it becomes a shrine, and you can pin it to a spot from Your account.`
     : `Once it has ${settings.pin_after_memories} memories it becomes a shrine, and whoever started it can pin it to a spot if they were signed in. Sign in first if you’d like that option.`;

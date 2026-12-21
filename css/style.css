@@ -289,7 +289,6 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 
 .shrine-tag { display: inline-block; font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
   background: rgba(216,178,90,.16); color: #e6c879; vertical-align: middle; }
-.discussion-item.is-shrine { border-color: rgba(216,178,90,.45); }
 
 /* Connection points */
 .points-toast { position: fixed; left: 50%; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 120px); transform: translateX(-50%);
@@ -316,21 +315,16 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 .card-title { margin: 0 0 6px; font-size: 1.15rem; }
 .card .card-title + .small { margin-top: 0; }
 .points-note { color: var(--accent, #ffcf6b); margin: 10px 0 0; }
-#altars-tip { margin: 10px 0 0; }
-.shrines-card { border-color: var(--accent, #ffcf6b); box-shadow: 0 0 22px rgba(255, 207, 107, .18); }
+#altars-tip, #shrines-line { margin: 10px 0 0; }
 
 .reaction-points { align-self: center; font-size: .8rem; font-weight: 800; color: var(--accent); animation: plus-up 2.2s ease-out forwards; }
 @keyframes plus-up { 0% { opacity: 0; transform: translateY(4px); } 15% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-6px); } }
 
 /* Locked shrines (before someone has joined a discussion) */
-.shrine-tag.locked { background: var(--panel-2, #22252e); color: var(--muted, #a6a3ab); border: 1px solid var(--line, #2f323c); }
-.discussion-item.shrine-locked { opacity: .75; border-style: dashed; }
 .shrine-locked-screen { position: fixed; inset: 0; z-index: 900; background: var(--bg, #0d0e12);
   display: flex; align-items: center; justify-content: center; padding: 20px; overflow: auto; }
 .shrine-locked-screen .card { max-width: 400px; width: 100%; text-align: center; }
-.shrine-locked-screen .locked-icon { font-size: 2.6rem; margin: 0; }
 .shrine-locked-screen h1 { margin: 4px 0 10px; font-size: 1.6rem; }
-.shrine-locked-screen .tag { margin: 6px 0 0; color: var(--accent, #ffcf6b); text-transform: uppercase; letter-spacing: .08em; font-size: .72rem; font-weight: 700; }
 
 /* Badges: a reward emoji next to someone's name */
 .name-badge { display: inline-block; font-style: normal; line-height: 1; padding: 1px 5px; border-radius: 999px;

@@ -246,11 +246,8 @@ function showLockedShrine() {
   box.className = 'shrine-locked-screen';
   box.innerHTML = `
     <div class="card">
-      <p class="locked-icon">🔒</p>
-      <p class="tag">Shrine</p>
-      <h1>This is a shrine</h1>
-      <p class="muted">A beloved discussion that became a shrine. Shrines unlock once you’ve joined a discussion:
-        add a memory to any discussion to see them.</p>
+      <h1>Join a discussion first</h1>
+      <p class="muted">This opens once you’ve taken part in a discussion: add a memory to any discussion, then come back.</p>
       <a class="button primary block" href="discuss.html">Join a discussion</a>
       <p class="small" style="text-align:center"><a href="index.html">Home</a></p>
     </div>`;
