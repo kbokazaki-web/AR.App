@@ -4,28 +4,39 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Memory Space</title>
-  <link rel="stylesheet" href="css/style.css?v=20261221">
+  <link rel="stylesheet" href="css/style.css?v=20261221b">
 </head>
 <body data-tutorial-auto>
   <main class="page">
     <p class="brand"><a href="index.html">Memory Space</a></p>
-    <h1>A monument made of memories.</h1>
-    <p class="muted">Stand where the monument lives and look through your camera to see it. Every memory people leave grows on it.</p>
+    <h1>Welcome to Memory Space</h1>
+    <p class="muted">A place for people to connect in a more intimate way, both online and in person.</p>
     <button type="button" class="link-button how-link" data-tutorial>New here? See how it works →</button>
 
-    <div class="card">
-      <a class="button primary block" href="view.html">See the monument</a>
-      <p class="small muted">Works outdoors at the monument's location. Uses your camera, location and motion sensors.</p>
+    <div class="card" id="monuments-card">
+      <h2 class="card-title">Monuments</h2>
+      <p class="small muted">Monuments are placed at real spots. Go there in person and experience it with others in AR on your phone. Can’t be there? Look at them from home on your device, in the web browser.</p>
+      <a class="button primary block" href="view.html">See the monuments</a>
+      <p class="small points-note">✨ Visit in person to collect connection points.</p>
     </div>
 
-    <div class="card">
+    <div class="card" id="add-card">
+      <h2 class="card-title">Add a memory</h2>
+      <p class="small muted">Been moved, or inspired to speak about a moment related to a monument? Add a memory to it: text, a thought or a photo.</p>
       <a class="button block" href="add.html">Add a memory</a>
-      <p class="small muted">Leave a memory, a thought or a reaction to the monument: write it or bring it from a document, with an optional photo.</p>
     </div>
 
-    <div class="card">
+    <div class="card" id="altars-card">
+      <h2 class="card-title">Altars</h2>
+      <p class="small muted">Have something you’re dying to talk about? Start a discussion! It becomes a small altar people can open on a table near them.</p>
       <a class="button block" href="discuss.html">Discussions</a>
-      <p class="small muted">Make a discussion about something that matters to you, or join one: each is a relic with a topic you can open on a table near you.</p>
+      <p class="small muted" id="altars-tip">Tip: if enough memories are added to a discussion, something special might happen. 👀</p>
+    </div>
+
+    <div class="card shrines-card" id="shrines-card" hidden>
+      <h2 class="card-title">✨ Shrines</h2>
+      <p class="small muted">Just like a monument, but made from beloved discussions. The creator, if logged in, can place the shrine wherever they like. Visit one in person for a special prize, or view it from the comfort of your own home.</p>
+      <a class="button block" href="discuss.html#discussion-list">Find a shrine</a>
     </div>
 
     <div class="card" id="signin-card">
@@ -49,6 +60,7 @@
     </div>
   </main>
   <script type="module" src="js/account-status.js"></script>
+  <script type="module" src="js/home.js"></script>
   <script type="module" src="js/tutorial.js"></script>
   <script type="module" src="js/browser-notice.js"></script>
 </body>

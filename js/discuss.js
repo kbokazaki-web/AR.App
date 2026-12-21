@@ -5,6 +5,7 @@ import {
 } from './backend.js';
 import { el } from './reader.js';
 import { renderQrs } from './share.js';
+import { celebrateShrines } from './unlocks.js';
 
 const $ = (id) => document.getElementById(id);
 const REPORTED_KEY = 'memoryspace.reportedDiscussions';
@@ -97,6 +98,11 @@ async function loadList(settings) {
       return;
     }
     discussions.forEach((d) => list.appendChild(discussionCard(d, counts[d.id], settings)));
+    // The first time someone sees a shrine: "You've unlocked Shrines!"
+    const need = settings.pin_after_memories ?? 10;
+    if (discussions.some((d) => (counts[d.id] || 0) >= need)) {
+      currentUser().catch(() => null).then((u) => celebrateShrines({ signedIn: Boolean(u) }));
+    }
   } catch (err) {
     status('list-status', friendlyError(err), 'error');
   }

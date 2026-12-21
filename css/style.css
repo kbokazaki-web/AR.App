@@ -311,3 +311,10 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 .reward-edit { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .reward-edit .row { align-items: center; flex-wrap: wrap; }
 .reward-edit .row > * { flex: none; }
+
+/* Home page sections */
+.card-title { margin: 0 0 6px; font-size: 1.15rem; }
+.card .card-title + .small { margin-top: 0; }
+.points-note { color: var(--accent, #ffcf6b); margin: 10px 0 0; }
+#altars-tip { margin: 10px 0 0; }
+.shrines-card { border-color: var(--accent, #ffcf6b); box-shadow: 0 0 22px rgba(255, 207, 107, .18); }

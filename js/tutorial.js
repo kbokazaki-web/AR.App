@@ -79,13 +79,16 @@ const TOURS = {
     label: 'Home',
     steps: [
       { target: 'h1', shape: 'box', title: 'Welcome to Memory Space',
-        text: 'A third space to connect with others: a shared place where people leave memories and feelings for each other to find.' },
-      { target: 'a[href="view.html"]', title: 'The main monument',
-        text: 'This is the main monument, used to remember important events. Tap here to see it through your camera at its spot, or preview it from anywhere.' },
-      { target: 'a[href="add.html"]', title: 'Leave a memory',
-        text: 'Write a memory (or bring it from a document), add a photo if you like, and pick how it made you feel.' },
-      { target: 'a[href="discuss.html"]', title: 'Discussions',
-        text: 'Start a discussion about any topic with a relic: a small altar people can open on a table near them.' },
+        text: 'Welcome to Memory Space! This is a place for people to connect in a more intimate way, both online and in person.' },
+      { target: '#monuments-card', shape: 'box', title: 'Monuments',
+        text: 'These are monuments placed at real spots. Go there in person and experience it with others in AR on your phone. Can’t be there? Look at them from home on your device, in the web browser. (You can collect connection points when you visit in person.)' },
+      { target: 'a[href="add.html"]', title: 'Add a memory',
+        text: 'Been moved, or inspired to speak about a moment related to the monument? Add a memory to it. It can be text, a thought or a photo!' },
+      { target: '#altars-card', shape: 'box', title: 'Altars',
+        text: 'Have something you’re dying to talk about? Start a discussion! It becomes a small altar people can open on a table near them. (Tip: if enough memories are added to a discussion, something special might happen. 👀)' },
+      // Only once someone has unlocked shrines (the card is hidden until then, so this step is skipped).
+      { target: '#shrines-card', shape: 'box', title: 'Shrines',
+        text: 'Just like a monument, but made from beloved discussions. The creator, if logged in, can place the shrine wherever they like. Visit one in person for a special prize, or view it from the comfort of your own home.' },
       { target: '#signin-card', shape: 'box', title: 'Your account (optional)',
         text: 'Create an account if you’d like to edit or delete your memories later. You don’t need one to take part.' },
     ],
@@ -179,8 +182,11 @@ const TOURS = {
   discuss: {
     label: 'Discussions',
     steps: [
-      { target: '#start-open', title: 'Make a discussion with a relic',
-        text: 'Start a discussion about any topic. It becomes a small relic people can open on a table near them. Once enough people add memories it becomes a shrine, which you can pin to a spot (sign in first to get that option).' },
+      { target: '#start-open', title: 'Altars',
+        text: 'Have something you’re dying to talk about? Start a discussion! It becomes a small altar people can open on a table near them. (Tip: if enough memories are added to a discussion, something special might happen. 👀)' },
+      // Only when there's a shrine in the list.
+      { target: '.discussion-item.is-shrine', shape: 'box', title: 'This is a shrine ✨',
+        text: 'A beloved discussion that became a shrine: just like a monument. Whoever started it, if logged in, can place it wherever they like. Visit it in person for a special prize, or view it from home.' },
       { target: '#discussion-list', shape: 'box', title: 'Open discussions',
         text: 'Open a relic to see its topic and the memories around it, add your own, or share it with its QR code.' },
       { target: '.brand [data-tutorial]', title: 'That’s it!',
@@ -362,7 +368,7 @@ export function askToTour() {
     <div class="tour-welcome-card" role="dialog" aria-modal="true" aria-labelledby="tour-welcome-title">
       <p class="tag">Welcome</p>
       <h2 id="tour-welcome-title">New to Memory Space?</h2>
-      <p>A third space to connect with others. Want a quick walkthrough of how it works?</p>
+      <p>Welcome to Memory Space! This is a place for people to connect in a more intimate way, both online and in person. Want a quick walkthrough of how it works?</p>
       <div class="tour-nav">
         <button type="button" class="tour-no">Not now</button>
         <button type="button" class="primary tour-yes">Show me around</button>

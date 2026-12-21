@@ -17,6 +17,7 @@ import {
 } from './backend.js';
 import { offsetMeters, distanceMeters, bearingDegrees, compassText, formatDistance } from './geo.js';
 import { openShareSheet } from './share.js';
+import { celebrateShrines } from './unlocks.js';
 import { OrientationCamera } from './orientation.js';
 import { openReader, closeReader, formatDate, feelingTag, openInfo } from './reader.js';
 
@@ -269,6 +270,8 @@ async function loadModels() {
   const floating = floatGltf || (baseGltf ? null : stand[1]());
   addMonument(base, floating);
   modelsReady = true;
+  // The first time someone comes across a shrine: "You've unlocked Shrines!" (not over the camera view).
+  if (shrine && !state.xr) celebrateShrines({ signedIn: Boolean(visit.user) });
 }
 
 // A discussion just became a shrine (or stopped being one): swap its models, keeping where it's placed.
