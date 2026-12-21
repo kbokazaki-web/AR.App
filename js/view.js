@@ -12,7 +12,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 import { CONFIG } from './config.js';
 import {
-  fetchMonuments, fetchMemories, isConfigured, reportMemory, fetchEmotions, emotionInfo, fetchSiteAssets, myRole,
+  fetchMonuments, fetchMonumentSpots, fetchMemories, isConfigured, reportMemory, fetchEmotions, emotionInfo, fetchSiteAssets, myRole,
   fetchSettings, fetchDiscussion, fetchScaleColors, scaleInfo, awardVisit, currentUser,
 } from './backend.js';
 import { offsetMeters, distanceMeters, bearingDegrees, compassText, formatDistance } from './geo.js';
@@ -235,6 +235,13 @@ async function loadFirst(urls) {
     catch (err) { console.warn(`Couldn't load ${url}`, err); }
   }
   return null;
+}
+
+/** Banner for someone who isn't in the monument's city yet. */
+function notInCity(s) {
+  return s.city
+    ? [`This monument is in ${s.city}`, `Its address and the way there show once you’re in ${s.city}. You can still read and add memories.`]
+    : ['This monument is in another city', 'The way there shows once you’re nearby. You can still read and add memories.'];
 }
 
 /** A shrine this person hasn't unlocked: cover the page (and its spot) with a locked notice. */
@@ -989,7 +996,7 @@ async function refresh() {
   try {
     const d = state.discussionId;
     const [placeOrList, emotions, scales, settings] = await Promise.all([
-      d ? fetchDiscussion(d) : fetchMonuments(),
+      d ? fetchDiscussion(d) : fetchMonuments().then(withSpots),
       fetchEmotions({ fresh: true }).catch(() => []),
       fetchScaleColors({ fresh: true }).catch(() => []),
       fetchSettings({ fresh: true }),
@@ -1169,6 +1176,48 @@ $('start-share').addEventListener('click', openShare);
 // ---------------------------------------------------------------------------
 // Several main monuments: which one this page shows
 // ---------------------------------------------------------------------------
+// A monument's exact spot, hint and address only come once you're in its city (the team set how
+// close counts). Until then visitors see just the city. Asked again every few minutes, or after
+// moving about a kilometre.
+const spots = { at: 0, lat: null, lon: null, team: false, list: [] };
+async function withSpots(list) {
+  const here = state.user || startFix;
+  const moved = here && (spots.lat == null || distanceMeters(here.lat, here.lon, spots.lat, spots.lon) > 1000);
+  const due = Date.now() - spots.at > 3 * 60 * 1000 || moved || spots.team !== state.isTeam;
+  if ((here || state.isTeam) && due) {
+    try {
+      spots.list = await fetchMonumentSpots(here?.lat ?? null, here?.lon ?? null, here?.accuracy ?? null);
+      Object.assign(spots, { at: Date.now(), lat: here?.lat ?? null, lon: here?.lon ?? null, team: state.isTeam });
+    } catch { /* keep what we had */ }
+  }
+  const byId = Object.fromEntries(spots.list.map((s) => [s.id, s]));
+  return list.map((m) => {
+    const s = byId[m.id];
+    return s ? { ...m, latitude: s.latitude, longitude: s.longitude, location_hint: s.location_hint, address: s.address }
+      : { ...m, latitude: m._draft ? m.latitude ?? null : null, longitude: m._draft ? m.longitude ?? null : null, location_hint: '', address: '' };
+  });
+}
+
+// Before Start: if the browser already allows location, one quiet reading, so the start screen can
+// show the address to people who are already in the city.
+let startFix = null;
+navigator.permissions?.query({ name: 'geolocation' }).then((p) => {
+  if (p.state !== 'granted') return;
+  navigator.geolocation.getCurrentPosition((pos) => {
+    startFix = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy };
+    refresh();
+  }, () => {}, { maximumAge: 60000, timeout: 15000 });
+}).catch(() => {});
+
+/** "In Los Angeles" or, once you're there, the address. */
+function placeLine(m) {
+  if (!m) return '';
+  if (m.latitude != null && (m.address || m.location_hint)) {
+    return [[m.address, m.city].filter(Boolean).join(', '), m.location_hint].filter(Boolean).join(' · ');
+  }
+  return m.city ? `In ${m.city}` : '';
+}
+
 /** Picks the monument for this page (and keeps it): ?m=, else the nearest mounted one, else the first. */
 function chooseMonument(list) {
   state.monuments = list.filter((m) => m.mounted || state.isTeam);
@@ -1189,9 +1238,15 @@ function chooseMonument(list) {
 /** Start screen title and, when there are several monuments, a list to switch between them. */
 function showMonumentStart(current) {
   if (current?.title) $('start-heading').textContent = `See ${current.title}`;
+  const where = $('start-place');
+  const line = placeLine(current);
+  where.textContent = line ? `📍 ${line}` : '';
+  where.hidden = !line;
+  $('start-place-note').hidden = !(current?.city && current.latitude == null && current.mounted);
+  if (!$('start-place-note').hidden) $('start-place-note').textContent = `Its address shows once you’re in ${current.city}.`;
   const box = $('start-monuments');
   if (state.monuments.length < 2) { box.hidden = true; return; }
-  const key = state.monuments.map((m) => `${m.id}:${m.title}:${m.mounted}`).join() + (current?.id ?? '') + (state.user ? Math.round(state.user.lat * 1e4) : '');
+  const key = state.monuments.map((m) => `${m.id}:${m.title}:${m.mounted}:${m.latitude != null}`).join() + (current?.id ?? '') + (state.user ? Math.round(state.user.lat * 1e4) : '');
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   const list = $('start-monument-list');
@@ -1207,7 +1262,7 @@ function showMonumentStart(current) {
     const bits = [];
     if (!m.mounted) bits.push('not mounted (team preview)');
     else if (state.user && m.latitude != null) bits.push(`${formatDistance(distanceMeters(state.user.lat, state.user.lon, m.latitude, m.longitude))} away`);
-    if (m.location_hint) bits.push(m.location_hint);
+    if (placeLine(m)) bits.push(placeLine(m));
     if (m.id === current?.id) bits.unshift('showing');
     info.textContent = bits.join(' · ');
     a.append(name, info);
@@ -1265,7 +1320,7 @@ function isWalking() {
 function filterGps() {
   const fix = state.user;
   const s = state.statue;
-  if (!fix || !s) return;
+  if (!fix || !s || s.latitude == null) return;   // not in its city: no spot to walk to
   const statueKey = `${s.latitude},${s.longitude}`;
   if (statueKey !== gps.statueKey) { gps.variance = null; gps.lastId = 0; gps.statueKey = statueKey; haveCameraPosition = false; }
   if (fix.id === gps.lastId) return;
@@ -1385,6 +1440,7 @@ function updateGuidance(orientation) {
   if (!s) { monument.visible = false; return setBanner('Finding the monument...'); }
   if (!s.mounted) { monument.visible = false; return setBanner('The monument isn’t on display right now.', 'You can still read and add memories.'); }
   if (!state.user) { monument.visible = false; return setBanner('Finding your location...', state.gpsError || 'Step into the open for a better signal.'); }
+  if (s.latitude == null) { monument.visible = false; return setBanner(...notInCity(s)); }
 
   if (gps.variance === null) { monument.visible = false; return setBanner('Finding your location...', 'Step into the open for a better signal.'); }
   const { north, east } = userOffset();
@@ -1769,6 +1825,7 @@ function updateXrGuidance() {
   arrow.hidden = true;
   showAnywayButton(false);
   if (!s?.mounted) { monument.visible = false; return setBanner('The monument isn’t on display right now.', 'You can still read and add memories.'); }
+  if (state.user && s.latitude == null) { monument.visible = false; return setBanner(...notInCity(s)); }
 
   if (!xr.placed) {
     monument.visible = false;

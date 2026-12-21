@@ -1,6 +1,6 @@
 // Team page. Owners: mount / move / unmount the monument, moderate, manage the team.
 // Moderators: moderate only. Signed-in accounts that aren't on the team can join with an invite code.
-import { supabase, emotionInfo, scaleInfo, fetchMonuments, createMonument, deleteMonument, monumentLinks, isConfigured, friendlyError, approveMemory, rejectMemory, restoreMemory, deleteMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset,
+import { supabase, emotionInfo, scaleInfo, fetchTeamMonuments as fetchMonuments, createMonument, deleteMonument, monumentLinks, isConfigured, friendlyError, approveMemory, rejectMemory, restoreMemory, deleteMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset,
   fetchSettings, saveSetting, fetchScaleColors, setScaleColor, fetchReactionTypes, setReactionEmoji,
   setDraftOverlay, fetchDraft, draftCount, publishDraft, discardDraft, saveMonument, draftAssetChanges, undoAssetDraft,
   fetchAllRewards, saveReward, isBadge, deleteReward, fetchRewardClaims, markRewardGiven,
@@ -148,6 +148,9 @@ async function selectMonument(id) {
   $('monument-title').value = statue.title || '';
   $('heading').value = Math.round(statue.heading_deg || 0);
   $('hint').value = statue.location_hint || '';
+  $('monument-city').value = statue.city || '';
+  $('monument-address').value = statue.address || '';
+  $('fill-address-note').hidden = true;
   $('indoor').checked = Boolean(statue.indoor);
   if (map && statue.latitude != null) { marker.setLatLng([statue.latitude, statue.longitude]); map.setView([statue.latitude, statue.longitude], 19); }
   updateFacing();
@@ -175,6 +178,40 @@ $('monument-title').addEventListener('change', () => {
   const title = $('monument-title').value.trim();
   if (!title) { $('monument-title').value = statue?.title || ''; return; }
   saveStatue({ title }, 'Name saved.');
+});
+
+// City and address: saved as soon as they're changed (to the draft, like everything else).
+for (const [id, key, label] of [['monument-city', 'city', 'City'], ['monument-address', 'address', 'Address']]) {
+  $(id).addEventListener('change', () => {
+    const value = $(id).value.trim();
+    $(id).value = value;
+    saveStatue({ [key]: value }, `${label} saved.`);
+  });
+}
+
+// Look up the city and street address of the map pin (OpenStreetMap). Only the pin's position is sent.
+$('fill-address').addEventListener('click', async () => {
+  if (!marker) return;
+  const { lat, lng } = marker.getLatLng();
+  const note = $('fill-address-note');
+  note.hidden = false;
+  note.textContent = 'Looking it up...';
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&lat=${lat}&lon=${lng}`,
+      { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`lookup failed (${res.status})`);
+    const a = (await res.json()).address || {};
+    const city = a.city || a.town || a.village || a.hamlet || a.municipality || a.county || '';
+    const street = [a.house_number, a.road || a.pedestrian || a.footway || a.path].filter(Boolean).join(' ');
+    const address = [street || a.amenity || a.building || a.neighbourhood || '', a.postcode].filter(Boolean).join(', ');
+    if (!city && !address) { note.textContent = 'No address found for this spot. Type it in instead.'; return; }
+    $('monument-city').value = city;
+    $('monument-address').value = address;
+    note.textContent = 'Filled in from OpenStreetMap: check it, then it’s saved.';
+    saveStatue({ city, address }, 'City and address saved.');
+  } catch {
+    note.textContent = 'Couldn’t look that up right now. Type the city and address in instead.';
+  }
 });
 
 $('monument-delete').addEventListener('click', async () => {
@@ -694,6 +731,9 @@ async function loadSettings() {
     }
   }
   // Memory counts: when things glow, and when a discussion becomes a shrine.
+  lists.monuments.appendChild(el('h3', 'settings-group', 'City and address'));
+  lists.monuments.appendChild(numberRow(settings, 'address_within_km', 'Address shows within',
+    'How close visitors must be to a monument (its city) to see its address, location hint and exact spot. Farther away they only see the city.', 'km'));
   lists.monuments.appendChild(el('h3', 'settings-group', 'Memory counts'));
   lists.monuments.appendChild(numberRow(settings, 'monument_glow_after', 'Main monument glows after',
     'Memories with an emotion before a main monument glows (and its floating piece is fully raised).'));
@@ -724,6 +764,7 @@ const NUMBER_SETTINGS = {
   revisit_days: 'Days before a repeat visit counts',
   reaction_points: 'Points for a reaction',
   max_reaction_points_day: 'Most reaction points a day',
+  address_within_km: 'Address shows within',
 };
 
 /** A number setting (memories needed for something). */
@@ -737,7 +778,7 @@ function numberRow(settings, key, label, help, unit = 'memories') {
   input.max = '1000';
   input.step = '1';
   input.className = 'number-setting';
-  input.value = String(settings[key] ?? { pin_after_memories: 10, visit_points: 10, revisit_days: 7, reaction_points: 1, max_reaction_points_day: 20 }[key] ?? 5);
+  input.value = String(settings[key] ?? { pin_after_memories: 10, visit_points: 10, revisit_days: 7, reaction_points: 1, max_reaction_points_day: 20, address_within_km: 25 }[key] ?? 5);
   input.addEventListener('change', async () => {
     const n = Math.round(Number(input.value));
     if (!(n >= 1 && n <= 1000)) { status(settingsStatusOf(row), 'Pick a whole number from 1 to 1,000.', 'error'); return; }
@@ -1150,6 +1191,7 @@ function describeDraft(c) {
     else if (v.mounted === false) bits.push('unmounted');
     else if ('heading_deg' in v || 'location_hint' in v || 'indoor' in v) bits.push('placement details');
     if (v.title) bits.push('renamed');
+    if ('city' in v || 'address' in v) bits.push('city / address');
     out.push(`${title}: ${bits.join(', ') || 'changed'}`);
   }
   return out;

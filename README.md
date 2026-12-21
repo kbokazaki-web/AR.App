@@ -44,6 +44,9 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 - **Badges**: a reward can come with a badge, an emoji with an optional title such as “🦊 Trailblazer” (team page › rewards). Claiming it lets people wear it next
   to their name on all their memories (monuments, altars and shrines), old and new (the first badge is worn straight away). On Your account
   they pick which badge to wear, or none, and whether its title shows next to the emoji or only when someone taps it. Changing or deleting a reward updates its badge everywhere.
+- **City and address**: each main monument has a city and a street address (team page › Monuments, with “Fill in
+  from the map pin”). Everyone sees the city; the address, location hint and exact spot only reach visitors within
+  the distance set in Monument settings (default 25 km), so the way there only shows to people in that city.
 - **Pinning safely**: pinning shows a warning that everyone visiting the site can find that location, and a
   discussion can't be pinned within 15 m of a placed main monument or 5 m of another pinned discussion.
 - **Memory counts** (team page › Site settings): how many memories the main monument needs to glow, altars and

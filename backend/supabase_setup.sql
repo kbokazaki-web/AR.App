@@ -108,6 +108,11 @@ create table if not exists public.statue (
 alter table public.statue drop constraint if exists statue_id_check;
 alter table public.statue add column if not exists title text not null default 'Memory Space';
 alter table public.statue add column if not exists created_at timestamptz not null default now();
+-- Visitors see the city anywhere; the street address (and exact spot) only once they're in that city.
+alter table public.statue add column if not exists city text not null default '';
+alter table public.statue add column if not exists address text not null default '';
+alter table public.statue drop constraint if exists statue_place_text_check;
+alter table public.statue add constraint statue_place_text_check check (char_length(city) <= 80 and char_length(address) <= 200);
 alter table public.statue drop constraint if exists statue_title_check;
 alter table public.statue add constraint statue_title_check check (char_length(title) between 1 and 80);
 create sequence if not exists public.statue_id_seq owned by public.statue.id;
@@ -336,6 +341,10 @@ alter table public.site_settings add constraint site_settings_points_check
 -- Reactions: points for reacting to someone else's memory (once per memory), and the most reaction
 -- points anyone can earn in 24 hours.
 alter table public.site_settings add column if not exists reaction_points          integer not null default 1;
+-- How close (km) visitors must be to a monument to see its address and exact spot ("in its city").
+alter table public.site_settings add column if not exists address_within_km integer not null default 25;
+alter table public.site_settings drop constraint if exists site_settings_address_within_km_check;
+alter table public.site_settings add constraint site_settings_address_within_km_check check (address_within_km between 1 and 1000);
 alter table public.site_settings add column if not exists max_reaction_points_day  integer not null default 20;
 alter table public.site_settings drop constraint if exists site_settings_reaction_points_check;
 alter table public.site_settings add constraint site_settings_reaction_points_check
@@ -437,7 +446,10 @@ alter table public.reaction_types   enable row level security;
 alter table public.site_settings    enable row level security;
 
 revoke insert, update, delete, truncate on public.statue from anon;
-grant select on public.statue to anon, authenticated;
+-- The exact spot, hint and address aren't readable directly: visitors get them from monument_spots()
+-- once they're in the monument's city, and the team from team_monuments().
+revoke select on public.statue from anon, authenticated;
+grant select (id, mounted, heading_deg, heading_known, indoor, updated_at, title, created_at, city) on public.statue to anon, authenticated;
 grant insert, update on public.statue to authenticated;
 grant usage on sequence public.statue_id_seq to authenticated;
 
@@ -1046,6 +1058,37 @@ revoke all on function private.distance_m(double precision, double precision, do
 revoke all on function private.is_shrine(bigint) from public, anon, authenticated;
 revoke all on function private.award_memory_points(bigint) from public, anon, authenticated;
 
+-- Monuments' exact spots. Visitors get a monument's spot, hint and address only when they're within
+-- address_within_km of it (Site settings › Monuments); everyone else sees just its city.
+-- The team sees every monument, mounted or not.
+create or replace function public.monument_spots(p_latitude double precision, p_longitude double precision,
+                                                 p_accuracy double precision default null)
+returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'latitude', s.latitude, 'longitude', s.longitude,
+                                               'location_hint', s.location_hint, 'address', s.address) order by s.id), '[]'::jsonb)
+    from public.statue s
+   where s.latitude is not null and s.longitude is not null
+     and (public.is_staff()
+          or (s.mounted and p_latitude is not null and p_longitude is not null
+              and private.distance_m(p_latitude, p_longitude, s.latitude, s.longitude)
+                  <= (select address_within_km from public.site_settings where id = 1) * 1000.0 + least(coalesce(p_accuracy, 0), 2000)));
+$$;
+revoke all on function public.monument_spots(double precision, double precision, double precision) from public;
+grant execute on function public.monument_spots(double precision, double precision, double precision) to anon, authenticated;
+
+-- Team: every monument with all its details.
+create or replace function public.team_monuments()
+returns setof public.statue
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.is_staff() then raise exception 'Only the team can do that.'; end if;
+  return query select * from public.statue order by id;
+end;
+$$;
+revoke all on function public.team_monuments() from public, anon, authenticated;
+grant execute on function public.team_monuments() to authenticated;
+
 -- ---------------------------------------------------------------------------
 -- Drafts: changes made on the team page (switches, colours, reaction emoji, models, monuments)
 -- wait here until someone presses Publish. Team members can preview the site with them first.
@@ -1119,11 +1162,13 @@ begin
     if not exists (select 1 from public.statue where id::text = p_key) then raise exception 'That monument no longer exists.'; end if;
     if p_value is not null then
       for v_key in select jsonb_object_keys(p_value) loop
-        if v_key not in ('title', 'mounted', 'latitude', 'longitude', 'heading_deg', 'heading_known', 'location_hint', 'indoor') then
+        if v_key not in ('title', 'mounted', 'latitude', 'longitude', 'heading_deg', 'heading_known', 'location_hint', 'indoor', 'city', 'address') then
           raise exception 'Unknown monument field.';
         end if;
       end loop;
       if p_value ? 'title' and char_length(trim(p_value->>'title')) not between 1 and 80 then raise exception 'Names are 1 to 80 characters.'; end if;
+      if p_value ? 'city' and char_length(trim(p_value->>'city')) > 80 then raise exception 'City names are up to 80 characters.'; end if;
+      if p_value ? 'address' and char_length(trim(p_value->>'address')) > 200 then raise exception 'Addresses are up to 200 characters.'; end if;
     end if;
   end if;
   if p_section in ('emotions', 'scales') and p_value is not null then
@@ -1209,6 +1254,8 @@ begin
       heading_known = coalesce((v->>'heading_known')::boolean, heading_known),
       location_hint = coalesce(v->>'location_hint', location_hint),
       indoor        = coalesce((v->>'indoor')::boolean, indoor),
+      city          = coalesce(trim(v->>'city'), city),
+      address       = coalesce(trim(v->>'address'), address),
       updated_at    = now()
     where id = k::int;
   end loop;

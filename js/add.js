@@ -372,7 +372,7 @@ async function setUpMonuments() {
   }
   if (list.length < 2) { monumentId = list[0]?.id ?? null; return; }
   const select = $('monument-select');
-  select.replaceChildren(...list.map((m) => new Option(m.location_hint ? `${m.title} (${m.location_hint})` : m.title, String(m.id))));
+  select.replaceChildren(...list.map((m) => new Option(m.city ? `${m.title} (${m.city})` : m.title, String(m.id))));
   monumentId = list[0].id;
   select.addEventListener('change', () => { monumentId = Number(select.value); $('see-link').href = `view.html?m=${monumentId}`; });
   $('see-link').href = `view.html?m=${monumentId}`;

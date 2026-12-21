@@ -351,3 +351,4 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 .team-tabs button.on { background: var(--accent, #ffcf6b); border-color: var(--accent, #ffcf6b); color: #1a1407; font-weight: 700; }
 .team-tabs button .badge { margin-left: 4px; }
 .team-tabs button.on .badge { background: #1a1407; color: var(--accent, #ffcf6b); }
+.start-place { margin: -2px 0 6px; font-weight: 600; color: var(--accent, #ffcf6b); }

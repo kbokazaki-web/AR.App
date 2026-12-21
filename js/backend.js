@@ -13,8 +13,12 @@ export function isConfigured() {
  * A main monument (table 'statue'): title, where it's mounted, which way it faces, hint, indoor,
  * mounted on/off. id: which one; leave out for the first.
  */
+// What anyone can read about a monument. Its exact spot, hint and address come from
+// fetchMonumentSpots() (visitors in its city) or fetchTeamMonuments() (the team).
+const MONUMENT_COLS = 'id, mounted, heading_deg, heading_known, indoor, updated_at, title, created_at, city';
+
 export async function fetchStatue(id = null) {
-  let query = supabase.from('statue').select('*');
+  let query = supabase.from('statue').select(MONUMENT_COLS);
   query = id ? query.eq('id', id) : query.order('id').limit(1);
   const { data, error } = await query.maybeSingle();
   if (error) throw error;
@@ -24,22 +28,41 @@ export async function fetchStatue(id = null) {
 
 /** All main monuments, oldest first. */
 export async function fetchMonuments() {
-  const { data, error } = await supabase.from('statue').select('*').order('id');
+  const { data, error } = await supabase.from('statue').select(MONUMENT_COLS).order('id');
   if (error) throw error;
   const d = (await overlay())?.monuments || {};
   return (data ?? []).map((m) => (d[m.id] ? { ...m, ...d[m.id], _draft: true } : m));
 }
 
+/** Team: all monuments with every detail (spot, hint, city, address), draft changes on top. */
+export async function fetchTeamMonuments() {
+  const { data, error } = await supabase.rpc('team_monuments');
+  if (error) throw error;
+  const d = (await overlay())?.monuments || {};
+  return (data ?? []).map((m) => (d[m.id] ? { ...m, ...d[m.id], _draft: true } : m));
+}
+
+/**
+ * The exact spot, hint and address of the monuments in your city (within the team's set distance
+ * of where you are). The team gets all of them. Returns [{ id, latitude, longitude, location_hint, address }].
+ */
+export async function fetchMonumentSpots(lat = null, lon = null, accuracy = null) {
+  const { data, error } = await supabase.rpc('monument_spots', { p_latitude: lat, p_longitude: lon, p_accuracy: accuracy });
+  if (error) throw error;
+  return data ?? [];
+}
+
 /** Owners: change a monument (name, place, facing, hint, indoor, mounted) in the draft. */
 export async function saveMonument(id, changes) {
   const draft = await draftSet('monuments', id, changes);
-  const { data } = await supabase.from('statue').select('*').eq('id', id).maybeSingle();
-  return { ...(data || {}), ...(draft.monuments?.[id] || {}), _draft: true };
+  const { data } = await supabase.rpc('team_monuments');
+  const row = (data ?? []).find((m) => m.id === id);
+  return { ...(row || {}), ...(draft.monuments?.[id] || {}), _draft: true };
 }
 
 /** Owners: a new (unmounted) monument. Returns its row. */
 export async function createMonument(title) {
-  const { data, error } = await supabase.from('statue').insert({ title: (title || '').trim() || 'New monument' }).select();
+  const { data, error } = await supabase.from('statue').insert({ title: (title || '').trim() || 'New monument' }).select(MONUMENT_COLS);
   if (error) throw error;
   if (!data?.length) throw new Error('Only owners can create monuments.');
   return data[0];
@@ -493,7 +516,7 @@ export async function undoAssetDraft(name) {
 // ---------------------------------------------------------------------------
 export const SETTINGS_DEFAULTS = {
   main_monument_visible: true, allow_main_memories: true, allow_discussions: true, allow_discussion_memories: true,
-  allow_pinning: true, allow_nearby_altars: true, allow_altar_resize: true, pin_after_memories: 10, monument_glow_after: 5, altar_glow_after: 5, visit_points: 10, memory_points: 5, revisit_days: 7, reaction_points: 1, max_reaction_points_day: 20, allow_photos: true, allow_documents: true, allow_reactions: true,
+  allow_pinning: true, allow_nearby_altars: true, allow_altar_resize: true, pin_after_memories: 10, monument_glow_after: 5, altar_glow_after: 5, visit_points: 10, memory_points: 5, revisit_days: 7, reaction_points: 1, max_reaction_points_day: 20, address_within_km: 25, allow_photos: true, allow_documents: true, allow_reactions: true,
   allow_signups: true, approve_photos: true, approve_discussions: false, approve_all_memories: false,
 };
 let settingsCache = null;
