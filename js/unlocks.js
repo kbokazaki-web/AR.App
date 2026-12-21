@@ -5,6 +5,11 @@
 import { isConfigured, currentUser, shrinesUnlockedForMe, unlockShrinesForMe } from './backend.js';
 
 const KEY = 'memoryspace.joinedDiscussion';
+const SEEN_KEY = 'memoryspace.shrinePopupSeen';   // shown the "you've unlocked Shrines" pop-up on this device
+
+function popupSeen() {
+  try { return localStorage.getItem(SEEN_KEY) === '1'; } catch { return false; }
+}
 
 /** This device has unlocked shrines (quick, no network). */
 export function shrinesUnlocked() {
@@ -19,27 +24,31 @@ function markUnlocked() {
  * Can this person see shrines? This device, or (signed in) their account. Also carries a device's
  * unlock over to the account, and an account's unlock onto this device.
  */
-export async function shrineAccess() {
+export async function shrineAccess({ celebrate = false } = {}) {
   const here = shrinesUnlocked();
-  if (!isConfigured()) return here;
   let user = null;
-  try { user = await currentUser(); } catch {}
-  if (!user) return here;
-  if (here) { unlockShrinesForMe().catch(() => {}); return true; }
-  const account = await shrinesUnlockedForMe().catch(() => false);
-  if (account) markUnlocked();
-  return account;
+  let ok = here;
+  if (isConfigured()) {
+    try { user = await currentUser(); } catch {}
+    if (user && here) unlockShrinesForMe().catch(() => {});
+    if (user && !here) {
+      ok = await shrinesUnlockedForMe().catch(() => false);
+      if (ok) markUnlocked();
+    }
+  }
+  // Unlocked, but this device hasn't shown the pop-up yet (unlocked elsewhere, or before it existed).
+  if (ok && celebrate && !popupSeen()) celebrateShrines({ signedIn: Boolean(user) });
+  return ok;
 }
 
 /** Someone just added a memory to a discussion: unlock shrines (with the pop-up the first time). */
 export async function unlockShrines({ celebrate = true } = {}) {
-  const first = !shrinesUnlocked();
   markUnlocked();
   let user = null;
   try { user = isConfigured() ? await currentUser() : null; } catch {}
   if (user) unlockShrinesForMe().catch(() => {});
-  if (first && celebrate) celebrateShrines({ signedIn: Boolean(user) });
-  return first;
+  if (celebrate && !popupSeen()) celebrateShrines({ signedIn: Boolean(user) });
+  return !popupSeen();   // true: the viewer (add sheet) should show the pop-up
 }
 
 const STYLE = `.unlock-pop { position: fixed; inset: 0; z-index: 1001; background: rgba(5,6,9,.65); backdrop-filter: blur(3px);
@@ -60,6 +69,7 @@ const STYLE = `.unlock-pop { position: fixed; inset: 0; z-index: 1001; backgroun
 /** The "You've unlocked Shrines!" pop-up. */
 export async function celebrateShrines({ signedIn = false } = {}) {
   if (document.querySelector('.unlock-pop')) return;
+  try { localStorage.setItem(SEEN_KEY, '1'); } catch {}
   // Don't cover the tour or its welcome question: wait for them to finish.
   for (let i = 0; i < 600 && document.querySelector('.tour-layer, .tour-welcome'); i++) {
     await new Promise((r) => setTimeout(r, 500));

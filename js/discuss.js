@@ -92,7 +92,7 @@ async function loadList(settings) {
   const list = $('discussion-list');
   list.replaceChildren();
   try {
-    const [all, counts, canSeeShrines] = await Promise.all([fetchDiscussions(), fetchDiscussionCounts(), shrineAccess()]);
+    const [all, counts, canSeeShrines] = await Promise.all([fetchDiscussions(), fetchDiscussionCounts(), shrineAccess({ celebrate: true })]);
     // Shrines only show to people who have joined a discussion (added a memory to one).
     const need = settings.pin_after_memories ?? 10;
     const discussions = canSeeShrines ? all : all.filter((d) => (counts[d.id] || 0) < need);
