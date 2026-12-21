@@ -146,3 +146,13 @@ Local testing: run `npx serve` (or `python -m http.server`) in this folder and o
 `http://localhost:3000/view.html` → "Preview without being there". Phones need the https site.
 
 Libraries load from jsDelivr: three.js 0.170, supabase-js 2, Leaflet 1.9.4, mammoth 1.8, pdf.js 4.10.
+
+## Updating the site's files
+
+Browsers keep copies of the site's files. So a page never mixes an old copy of one file with a new copy
+of another (which can leave a page blank), every page loads its scripts and stylesheet with a version
+number. After changing anything in `js/` or `css/`, run:
+
+    python3 tools/stamp_version.py
+
+It updates the version on every page (the import map, script tags and stylesheet link).
