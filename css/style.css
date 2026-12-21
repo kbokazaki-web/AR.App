@@ -251,3 +251,36 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 .qr-buttons > * { flex: 1 1 auto; min-width: 0; padding: 6px 10px; font-size: .82rem; }
 .qr-buttons > [hidden] { display: none; }
 @media (max-width: 420px) { .share-grid { grid-template-columns: 1fr; } }
+
+/* "How it works" tour */
+.how-link { margin: 4px 0 8px; color: var(--accent); font-weight: 600; }
+.brand .how-link { float: right; margin: 0; font-weight: 500; }
+.tut-overlay { position: fixed; inset: 0; z-index: 80; background: rgba(5,6,9,.72); backdrop-filter: blur(4px);
+  display: flex; align-items: center; justify-content: center; padding: 16px; }
+.tut-card { position: relative; width: 100%; max-width: 460px; max-height: calc(100dvh - 32px); overflow: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 18px 20px 16px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.5); animation: tut-in .25s ease-out; }
+.tut-card h2 { margin: 2px 0 8px; font-size: 1.35rem; }
+.tut-card p { line-height: 1.5; }
+.tut-art-wrap { background: radial-gradient(ellipse at 50% 70%, #1d2130, #12141a 70%); border-radius: 16px; margin: 0 0 12px; }
+.tut-art { display: block; width: 100%; height: auto; }
+.tut-tip { border-left: 3px solid var(--accent); padding-left: 10px; }
+.tut-skip { position: absolute; top: 12px; right: 12px; z-index: 1; padding: 4px 12px; font-size: .8rem; background: rgba(0,0,0,.45); }
+.tut-dots { display: flex; justify-content: center; gap: 6px; margin: 14px 0 12px; }
+.tut-dot { width: 8px; height: 8px; min-height: 0; padding: 0; border-radius: 50%; background: var(--line); border: 0; }
+.tut-dot.on { background: var(--accent); width: 22px; border-radius: 4px; }
+.tut-nav { display: flex; justify-content: space-between; gap: 10px; }
+.tut-nav > * { flex: 1; text-align: center; }
+.tut-nav > span { flex: 0; }
+.tut-float { animation: tut-float 3.5s ease-in-out infinite; transform-box: fill-box; }
+.tut-fly { animation: tut-fly 4s ease-in-out infinite; transform-box: fill-box; }
+.tut-pulse { animation: tut-pulse 3s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.tut-rays { animation: tut-spin 24s linear infinite; transform-box: view-box; transform-origin: 160px 78px; }
+@keyframes tut-in { from { opacity: 0; transform: translateY(12px) scale(.98); } }
+@keyframes tut-float { 50% { transform: translateY(-7px); } }
+@keyframes tut-fly { 25% { transform: translate(4px, -5px); } 50% { transform: translate(-3px, -8px); } 75% { transform: translate(-5px, -2px); } }
+@keyframes tut-pulse { 50% { opacity: .55; transform: scale(1.06); } }
+@keyframes tut-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .tut-float, .tut-fly, .tut-pulse, .tut-rays, .tut-card { animation: none; } }
+.tut-nav { flex-wrap: wrap; }
+.tut-nav > [data-close-link] { flex-basis: 100%; order: -1; }
