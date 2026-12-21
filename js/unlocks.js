@@ -1,16 +1,45 @@
-// "You've unlocked Shrines!": the first time someone comes across a shrine (on the Discussions
-// page or opening one in the viewer), a pop-up celebrates it. Before that, the site only hints
-// that "something special might happen". Remembered per browser, so it shows once.
-// After it, the home page shows a Shrines card and the home tour includes a Shrines step.
+// Shrines are hidden until someone has joined a discussion (added a memory to one). Until then a
+// shrine shows as a locked teaser and its spot stays hidden. Unlocking is remembered on the device,
+// and for signed-in people on their account too (so it follows them to other devices). When it
+// happens, a pop-up celebrates: "Congratulations, you've unlocked Shrines!"
+import { isConfigured, currentUser, shrinesUnlockedForMe, unlockShrinesForMe } from './backend.js';
 
-const KEY = 'memoryspace.shrinesUnlocked';
+const KEY = 'memoryspace.joinedDiscussion';
 
+/** This device has unlocked shrines (quick, no network). */
 export function shrinesUnlocked() {
   try { return localStorage.getItem(KEY) === '1'; } catch { return false; }
 }
 
 function markUnlocked() {
   try { localStorage.setItem(KEY, '1'); } catch {}
+}
+
+/**
+ * Can this person see shrines? This device, or (signed in) their account. Also carries a device's
+ * unlock over to the account, and an account's unlock onto this device.
+ */
+export async function shrineAccess() {
+  const here = shrinesUnlocked();
+  if (!isConfigured()) return here;
+  let user = null;
+  try { user = await currentUser(); } catch {}
+  if (!user) return here;
+  if (here) { unlockShrinesForMe().catch(() => {}); return true; }
+  const account = await shrinesUnlockedForMe().catch(() => false);
+  if (account) markUnlocked();
+  return account;
+}
+
+/** Someone just added a memory to a discussion: unlock shrines (with the pop-up the first time). */
+export async function unlockShrines({ celebrate = true } = {}) {
+  const first = !shrinesUnlocked();
+  markUnlocked();
+  let user = null;
+  try { user = isConfigured() ? await currentUser() : null; } catch {}
+  if (user) unlockShrinesForMe().catch(() => {});
+  if (first && celebrate) celebrateShrines({ signedIn: Boolean(user) });
+  return first;
 }
 
 const STYLE = `.unlock-pop { position: fixed; inset: 0; z-index: 1001; background: rgba(5,6,9,.65); backdrop-filter: blur(3px);
@@ -28,10 +57,9 @@ const STYLE = `.unlock-pop { position: fixed; inset: 0; z-index: 1001; backgroun
 @keyframes unlock-in { from { transform: scale(.9); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .unlock-card { animation: none; } }`;
 
-/** Show the "You've unlocked Shrines!" pop-up once, the first time someone comes across a shrine. */
+/** The "You've unlocked Shrines!" pop-up. */
 export async function celebrateShrines({ signedIn = false } = {}) {
-  if (shrinesUnlocked() || document.querySelector('.unlock-pop')) return;
-  markUnlocked();
+  if (document.querySelector('.unlock-pop')) return;
   // Don't cover the tour or its welcome question: wait for them to finish.
   for (let i = 0; i < 600 && document.querySelector('.tour-layer, .tour-welcome'); i++) {
     await new Promise((r) => setTimeout(r, 500));

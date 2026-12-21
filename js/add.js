@@ -4,6 +4,7 @@ import {
   fetchSettings, fetchDiscussion, fetchScaleColors, fetchMonuments, memoryInPerson,
 } from './backend.js';
 import { CONFIG } from './config.js';
+import { unlockShrines } from './unlocks.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX = CONFIG.limits.maxBodyChars;
@@ -302,8 +303,10 @@ $('submit').addEventListener('click', async () => {
     }
     $('form-page').hidden = true;
     $('done-page').hidden = false;
+    // Joining a discussion unlocks shrines (in the viewer's add sheet, the viewer shows the pop-up).
+    const firstUnlock = discussionId ? await unlockShrines({ celebrate: !EMBED }) : false;
     if (EMBED) {
-      toViewer('added', { status });
+      toViewer('added', { status, unlockedShrines: firstUnlock });
       $('done-view').textContent = discussionId ? 'Back to the relic' : 'Back to the monument';
     }
     window.scrollTo(0, 0);

@@ -5,7 +5,7 @@ import {
 } from './backend.js';
 import { el } from './reader.js';
 import { renderQrs } from './share.js';
-import { celebrateShrines } from './unlocks.js';
+import { shrineAccess } from './unlocks.js';
 
 const $ = (id) => document.getElementById(id);
 const REPORTED_KEY = 'memoryspace.reportedDiscussions';
@@ -42,8 +42,19 @@ function reportedList() {
   try { return JSON.parse(localStorage.getItem(REPORTED_KEY) || '[]'); } catch { return []; }
 }
 
-function discussionCard(d, count, settings) {
+// A shrine someone hasn't unlocked yet: a locked teaser (no topic, spot or way in).
+function lockedShrineCard(d) {
+  const card = el('div', 'card discussion-item shrine-locked');
+  const h = el('h3', null, d.title);
+  h.append(' ', el('span', 'shrine-tag locked', '🔒 Shrine'));
+  card.appendChild(h);
+  card.appendChild(el('p', 'small muted', 'A beloved discussion became a shrine. Add a memory to any discussion to unlock shrines.'));
+  return card;
+}
+
+function discussionCard(d, count, settings, canSeeShrines) {
   const shrine = (count || 0) >= (settings.pin_after_memories ?? 10);
+  if (shrine && !canSeeShrines) return lockedShrineCard(d);
   const card = el('div', `card discussion-item${shrine ? ' is-shrine' : ''}`);
   const h = el('h3', null, d.title);
   if (shrine) h.append(' ', el('span', 'shrine-tag', '✨ Shrine'));
@@ -92,17 +103,12 @@ async function loadList(settings) {
   const list = $('discussion-list');
   list.replaceChildren();
   try {
-    const [discussions, counts] = await Promise.all([fetchDiscussions(), fetchDiscussionCounts()]);
+    const [discussions, counts, canSeeShrines] = await Promise.all([fetchDiscussions(), fetchDiscussionCounts(), shrineAccess()]);
     if (!discussions.length) {
       list.appendChild(el('p', 'small muted', settings.allow_discussions ? 'No discussions yet. Start the first one!' : 'No discussions yet.'));
       return;
     }
-    discussions.forEach((d) => list.appendChild(discussionCard(d, counts[d.id], settings)));
-    // The first time someone sees a shrine: "You've unlocked Shrines!"
-    const need = settings.pin_after_memories ?? 10;
-    if (discussions.some((d) => (counts[d.id] || 0) >= need)) {
-      currentUser().catch(() => null).then((u) => celebrateShrines({ signedIn: Boolean(u) }));
-    }
+    discussions.forEach((d) => list.appendChild(discussionCard(d, counts[d.id], settings, canSeeShrines)));
   } catch (err) {
     status('list-status', friendlyError(err), 'error');
   }

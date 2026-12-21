@@ -321,3 +321,13 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 
 .reaction-points { align-self: center; font-size: .8rem; font-weight: 800; color: var(--accent); animation: plus-up 2.2s ease-out forwards; }
 @keyframes plus-up { 0% { opacity: 0; transform: translateY(4px); } 15% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-6px); } }
+
+/* Locked shrines (before someone has joined a discussion) */
+.shrine-tag.locked { background: var(--panel-2, #22252e); color: var(--muted, #a6a3ab); border: 1px solid var(--line, #2f323c); }
+.discussion-item.shrine-locked { opacity: .75; border-style: dashed; }
+.shrine-locked-screen { position: fixed; inset: 0; z-index: 900; background: var(--bg, #0d0e12);
+  display: flex; align-items: center; justify-content: center; padding: 20px; overflow: auto; }
+.shrine-locked-screen .card { max-width: 400px; width: 100%; text-align: center; }
+.shrine-locked-screen .locked-icon { font-size: 2.6rem; margin: 0; }
+.shrine-locked-screen h1 { margin: 4px 0 10px; font-size: 1.6rem; }
+.shrine-locked-screen .tag { margin: 6px 0 0; color: var(--accent, #ffcf6b); text-transform: uppercase; letter-spacing: .08em; font-size: .72rem; font-weight: 700; }

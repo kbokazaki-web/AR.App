@@ -609,6 +609,18 @@ export async function fetchMyPoints() {
  * Signed in, just after adding a memory: if you're at the monument's (or pinned shrine's) spot, it
  * counts as added in person and earns the bonus. Returns { in_person, points, pending } or null.
  */
+/** Signed in: has this account unlocked shrines (a memory on a discussion, a carried-over unlock, or team)? */
+export async function shrinesUnlockedForMe() {
+  const { data, error } = await supabase.rpc('shrines_unlocked');
+  return error ? false : Boolean(data);
+}
+
+/** Signed in: carry a device's shrine unlock over to the account. */
+export async function unlockShrinesForMe() {
+  const { error } = await supabase.rpc('unlock_shrines');
+  return !error;
+}
+
 export async function memoryInPerson() {
   if (!(await currentUser()) || !navigator.geolocation) return null;
   const pos = await new Promise((resolve) => navigator.geolocation.getCurrentPosition(resolve, () => resolve(null),

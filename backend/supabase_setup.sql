@@ -630,6 +630,46 @@ language sql stable security definer set search_path = '' as $$
          >= (select pin_after_memories from public.site_settings where id = 1);
 $$;
 
+-- Shrines unlock once someone has joined a discussion (added a memory to one). Signed-in people:
+-- any memory of theirs on a discussion counts, or an unlock carried over from their device
+-- (unlock_shrines, called by the site when they sign in on a device that already unlocked them).
+-- The team always sees shrines.
+create table if not exists private.shrine_unlocks (
+  user_id     uuid primary key references auth.users (id) on delete cascade,
+  unlocked_at timestamptz not null default now()
+);
+revoke all on private.shrine_unlocks from public, anon, authenticated;
+
+create or replace function private.has_shrines(p_user uuid)
+returns boolean
+language sql stable security definer set search_path = '' as $$
+  select p_user is not null and (
+    exists (select 1 from private.shrine_unlocks where user_id = p_user)
+    or exists (select 1 from public.memories where user_id = p_user and discussion_id is not null and status <> 'rejected')
+    or exists (select 1 from private.team where user_id = p_user));
+$$;
+revoke all on function private.has_shrines(uuid) from public, anon, authenticated;
+
+create or replace function public.shrines_unlocked()
+returns boolean
+language sql stable security definer set search_path = '' as $$
+  select private.has_shrines(auth.uid());
+$$;
+revoke all on function public.shrines_unlocked() from public, anon, authenticated;
+grant execute on function public.shrines_unlocked() to authenticated;
+
+create or replace function public.unlock_shrines()
+returns boolean
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then return false; end if;
+  insert into private.shrine_unlocks (user_id) values (auth.uid()) on conflict do nothing;
+  return true;
+end;
+$$;
+revoke all on function public.unlock_shrines() from public, anon, authenticated;
+grant execute on function public.unlock_shrines() to authenticated;
+
 -- Gives points. Reaction points stay within the daily maximum (max_reaction_points_day over the last
 -- 24 hours). Returns how many were given (0 if the maximum is reached, or it was already rewarded).
 create or replace function private.grant_points(p_user uuid, p_kind text, p_type text, p_place bigint, p_memory bigint, p_points int)
@@ -693,6 +733,9 @@ begin
      where id = p_place_id and status = 'approved' and latitude is not null and longitude is not null;
     if v_lat is null or not private.is_shrine(p_place_id) then
       raise exception 'Only shrines pinned to a spot give connection points.';
+    end if;
+    if not private.has_shrines(auth.uid()) then
+      raise exception 'Shrines unlock once you’ve added a memory to a discussion.';
     end if;
   else
     raise exception 'Only monuments and shrines give connection points.';
@@ -785,7 +828,7 @@ begin
   select * into m from public.memories where id = p_memory_id and status = 'approved';
   if not found or m.user_id is not distinct from auth.uid() then return 0; end if;
   if m.discussion_id is not null then
-    if not private.is_shrine(m.discussion_id) then return 0; end if;
+    if not private.is_shrine(m.discussion_id) or not private.has_shrines(auth.uid()) then return 0; end if;
     v_type := 'shrine'; v_id := m.discussion_id;
   elsif m.monument_id is not null then
     v_type := 'monument'; v_id := m.monument_id;

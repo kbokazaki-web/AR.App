@@ -17,7 +17,7 @@ import {
 } from './backend.js';
 import { offsetMeters, distanceMeters, bearingDegrees, compassText, formatDistance } from './geo.js';
 import { openShareSheet } from './share.js';
-import { celebrateShrines } from './unlocks.js';
+import { celebrateShrines, shrineAccess } from './unlocks.js';
 import { OrientationCamera } from './orientation.js';
 import { openReader, closeReader, formatDate, feelingTag, openInfo } from './reader.js';
 
@@ -237,6 +237,26 @@ async function loadFirst(urls) {
   return null;
 }
 
+/** A shrine this person hasn't unlocked: cover the page (and its spot) with a locked notice. */
+function showLockedShrine() {
+  if (document.getElementById('shrine-locked')) return;
+  if (state.xr) xr.session?.end().catch(() => {});
+  const box = document.createElement('div');
+  box.id = 'shrine-locked';
+  box.className = 'shrine-locked-screen';
+  box.innerHTML = `
+    <div class="card">
+      <p class="locked-icon">🔒</p>
+      <p class="tag">Shrine</p>
+      <h1>This is a shrine</h1>
+      <p class="muted">A beloved discussion that became a shrine. Shrines unlock once you’ve joined a discussion:
+        add a memory to any discussion to see them.</p>
+      <a class="button primary block" href="discuss.html">Join a discussion</a>
+      <p class="small" style="text-align:center"><a href="index.html">Home</a></p>
+    </div>`;
+  document.body.appendChild(box);
+}
+
 /** A discussion with enough memories (team setting) is a shrine. */
 async function shrineNow() {
   if (!state.discussionId || !isConfigured()) return false;
@@ -252,6 +272,8 @@ async function loadModels() {
   const altar = Boolean(state.discussionId);
   state.isShrine = altar && await shrineNow();
   const shrine = state.isShrine;
+  // Shrines stay hidden (spot included) until someone has added a memory to a discussion.
+  if (shrine && !(await shrineAccess())) { showLockedShrine(); return; }
   // Base: uploaded > file in assets/ > stand-in. Floating piece: uploaded > file in assets/ >
   // stand-in (only when the base is the stand-in too; an uploaded base on its own may be complete).
   // A shrine without its own models uses the altar's (if any) before its stand-in.
@@ -270,8 +292,6 @@ async function loadModels() {
   const floating = floatGltf || (baseGltf ? null : stand[1]());
   addMonument(base, floating);
   modelsReady = true;
-  // The first time someone comes across a shrine: "You've unlocked Shrines!" (not over the camera view).
-  if (shrine && !state.xr) celebrateShrines({ signedIn: Boolean(visit.user) });
 }
 
 // A discussion just became a shrine (or stopped being one): swap its models, keeping where it's placed.
@@ -1048,7 +1068,10 @@ $('hud-add').addEventListener('click', (e) => {
 $('add-sheet-close').addEventListener('click', closeAddSheet);
 window.addEventListener('message', (e) => {
   if (e.origin !== location.origin || !e.data?.type) return;
-  if (e.data.type === 'memoryspace:added') refresh();         // the new light appears right away
+  if (e.data.type === 'memoryspace:added') {
+    refresh();                                                  // the new light appears right away
+    if (e.data.unlockedShrines) celebrateShrines({ signedIn: Boolean(visit.user) });
+  }
   if (e.data.type === 'memoryspace:close') closeAddSheet();
 });
 

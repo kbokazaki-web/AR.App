@@ -27,6 +27,11 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
   **shrine**: its own models (Shrine base, floating piece and memory object on the team page; otherwise the altar's,
   or a stand-in shrine), shown about 80 cm tall, switching over live. Only team members can pin a discussion when
   they make it; whoever started a shrine (signed in) can pin it from Your account, where they stand.
+- **Shrines unlock by joining in**: shrines stay locked until someone has added a memory to any discussion. Before
+  that a shrine shows as a locked teaser (no topic, spot or way in), and opening its link shows a locked screen.
+  Unlocking shows "Congratulations, you've unlocked Shrines!" and is remembered on the device, and on the account
+  for signed-in people (carried over when they sign in). The team always sees shrines. Visit and reaction points
+  at shrines need them unlocked.
 - **Connection points**: signed-in visitors get points for looking at a main monument or a pinned shrine through
   the camera at its spot (5 s on screen, within about 75 m; again every 7 days per place), a bonus for adding a
   memory there **in person** (location checked when it's added; once a day per place, once approved), and points
