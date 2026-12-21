@@ -40,6 +40,9 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
   account. The team sets every amount — visit, memory bonus, reaction, days before a repeat visit, and the daily
   reaction maximum — in Site settings › Connection points (as a draft, then Publish), and the rewards in the
   Connection points & rewards card (add/edit/hide rewards, mark claims as given).
+- **Badges**: a reward can come with a badge, an emoji with an optional title such as “🦊 Trailblazer” (team page › rewards). Claiming it lets people wear it next
+  to their name on their discussion memories, old and new (the first badge is worn straight away). On Your account
+  they pick which badge to wear, or none, and whether its title shows next to the emoji or only when someone taps it. Changing or deleting a reward updates its badge everywhere.
 - **Pinning safely**: pinning shows a warning that everyone visiting the site can find that location, and a
   discussion can't be pinned within 15 m of a placed main monument or 5 m of another pinned discussion.
 - **Memory counts** (team page › Site settings): how many memories the main monument needs to glow, altars and

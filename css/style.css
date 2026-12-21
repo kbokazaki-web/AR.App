@@ -331,3 +331,20 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 .shrine-locked-screen .locked-icon { font-size: 2.6rem; margin: 0; }
 .shrine-locked-screen h1 { margin: 4px 0 10px; font-size: 1.6rem; }
 .shrine-locked-screen .tag { margin: 6px 0 0; color: var(--accent, #ffcf6b); text-transform: uppercase; letter-spacing: .08em; font-size: .72rem; font-weight: 700; }
+
+/* Badges: a reward emoji next to someone's name */
+.name-badge { display: inline-block; font-style: normal; line-height: 1; padding: 1px 5px; border-radius: 999px;
+  background: rgba(255, 207, 107, .14); border: 1px solid rgba(255, 207, 107, .45); vertical-align: 1px; }
+.badge-picks { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.badge-pick { min-width: 52px; font-size: 1.35rem; padding: 6px 12px; }
+.badge-pick:first-child { font-size: .9rem; }
+.badge-pick.on { border-color: var(--accent, #ffcf6b); box-shadow: 0 0 0 2px var(--accent, #ffcf6b); }
+.badge-input { max-width: 110px; }
+.name-badge { white-space: nowrap; font-size: .92em; }
+.badge-pick { display: inline-flex; align-items: center; gap: 6px; }
+.badge-pick-title { font-size: .85rem; font-weight: 600; }
+.badge-title-input { max-width: 170px; }
+.name-badge.tap { cursor: pointer; }
+.name-badge.tap.open { background: rgba(255, 207, 107, .26); }
+.name-badge .badge-reveal { margin-left: 5px; font-weight: 600; }
+.name-badge .badge-reveal[hidden] { display: none; }

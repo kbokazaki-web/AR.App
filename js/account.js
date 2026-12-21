@@ -3,9 +3,9 @@ import {
   isConfigured, friendlyError, currentUser, myRole, changePassword, signOut,
   fetchMyMemories, editMyMemory, deleteMyMemory, deleteMyAccount, photoUrl, fetchEmotions,
   fetchScaleColors, fetchMyDiscussions, deleteMyDiscussion, fetchSettings, fetchDiscussionCounts, pinMyDiscussion,
-  fetchMyPoints, claimReward,
+  fetchMyPoints, claimReward, fetchMyBadges, setMyBadge, setBadgeTitleInline,
 } from './backend.js';
-import { openReader, formatDate, el, feelingTag } from './reader.js';
+import { openReader, formatDate, el, feelingTag, badgeTag } from './reader.js';
 import { CONFIG } from './config.js';
 
 const $ = (id) => document.getElementById(id);
@@ -61,7 +61,7 @@ async function loadPoints() {
       const reached = p.total >= r.points_needed;
       const row = el('div', `reward-row${reached ? '' : ' locked'}`);
       const info = el('div', 'grow');
-      info.appendChild(el('p', null, `${reached ? '🎁' : '🔒'} ${r.title}`));
+      info.appendChild(el('p', null, `${reached ? '🎁' : '🔒'} ${r.title}${r.badge ? ` · badge ${r.badge}${r.badge_title ? ` ${r.badge_title}` : ''}` : ''}`));
       info.appendChild(el('p', 'small muted', `${r.points_needed.toLocaleString()} points${r.description ? ` · ${r.description}` : ''}`));
       if (!reached) {
         const bar = el('div', 'pin-progress');
@@ -78,13 +78,19 @@ async function loadPoints() {
         b.type = 'button';
         b.addEventListener('click', async () => {
           b.disabled = true;
-          try { await claimReward(r.id); await loadPoints(); status('points-status', `Claimed “${r.title}”. The team will get it to you.`, 'ok'); }
+          try {
+            await claimReward(r.id); await loadPoints();
+            status('points-status', r.badge
+              ? `Claimed “${r.title}”: your badge ${r.badge}${r.badge_title ? ` ${r.badge_title}` : ''} is ready. Pick which badge to wear above.`
+              : `Claimed “${r.title}”. The team will get it to you.`, 'ok');
+          }
           catch (err) { status('points-status', friendlyError(err), 'error'); b.disabled = false; }
         });
         row.appendChild(b);
       }
       list.appendChild(row);
     }
+    loadBadges();
     const history = $('points-history');
     history.replaceChildren(...p.events.slice(0, 50).map((e) => {
       const li = el('li');
@@ -98,6 +104,55 @@ async function loadPoints() {
     status('points-status', friendlyError(err), 'error');
   }
 }
+
+/** Badges you've earned (from rewards) and which one you wear next to your name. */
+async function loadBadges() {
+  let mine;
+  try { mine = await fetchMyBadges(); } catch { return; }
+  $('badge-box').hidden = !mine.badges.length;
+  if (!mine.badges.length) return;
+  const picks = $('badge-picks');
+  const choose = async (rewardId, button) => {
+    picks.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    try {
+      const now = await setMyBadge(rewardId);
+      status('points-status', now?.badge ? `You’re wearing ${now.badge}${now.badge_title ? ` ${now.badge_title}` : ''} on your discussion memories.` : 'No badge: your name shows on its own.', 'ok');
+    } catch (err) { status('points-status', friendlyError(err), 'error'); }
+    loadBadges();
+  };
+  const options = [{ reward_id: null, badge: 'None', title: 'No badge' }, ...mine.badges];
+  picks.replaceChildren(...options.map((b) => {
+    const on = (mine.wearing ?? null) === b.reward_id;
+    const button = el('button', `badge-pick${on ? ' on' : ''}`, b.badge);
+    if (b.badge_title) button.append(el('span', 'badge-pick-title', b.badge_title));
+    button.type = 'button';
+    button.title = b.title;
+    button.setAttribute('aria-pressed', String(on));
+    button.setAttribute('aria-label', b.reward_id ? `Wear ${b.badge}${b.badge_title ? ` ${b.badge_title}` : ''} (${b.title})` : 'No badge');
+    button.addEventListener('click', () => { if (!on) choose(b.reward_id, button); });
+    return button;
+  }));
+  const worn = mine.badges.find((b) => b.reward_id === mine.wearing);
+  const inline = mine.title_inline !== false;
+  $('badge-inline-wrap').hidden = !worn?.badge_title;
+  $('badge-inline').checked = inline;
+  $('badge-preview').replaceChildren();
+  if (worn) {
+    $('badge-preview').append('Looks like: by Your name ', badgeTag(worn.badge, worn.badge_title, inline));
+    if (worn.badge_title && !inline) $('badge-preview').append(' (tap it)');
+  }
+}
+
+$('badge-inline').addEventListener('change', async (e) => {
+  const inline = e.target.checked;
+  e.target.disabled = true;
+  try {
+    await setBadgeTitleInline(inline);
+    status('points-status', inline ? 'Your badge title shows next to the emoji.' : 'Your badge title shows when someone taps the emoji.', 'ok');
+  } catch (err) { status('points-status', friendlyError(err), 'error'); }
+  e.target.disabled = false;
+  loadBadges();
+});
 
 /** Pinning your discussion: unlocked once it has enough memories; uses where you're standing. */
 function pinPanel(d, count, needed) {

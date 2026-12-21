@@ -13,6 +13,36 @@ export function formatDate(iso) {
   }
 }
 
+/** A badge (a reward emoji) shown next to someone's name. */
+export function badgeTag(badge, title, inline = true) {
+  if (!title || inline) {
+    const b = el('span', 'name-badge', title ? `${badge} ${title}` : badge);
+    b.title = title ? `Badge: ${title}` : 'Badge';
+    b.setAttribute('aria-label', `badge ${badge}${title ? ` ${title}` : ''}`);
+    return b;
+  }
+  // Title hidden: tap the emoji to see it (tap again to hide).
+  const b = el('span', 'name-badge tap', badge);
+  const reveal = el('span', 'badge-reveal', title);
+  reveal.hidden = true;
+  b.appendChild(reveal);
+  b.setAttribute('role', 'button');
+  b.tabIndex = 0;
+  b.title = 'Tap to see the badge’s title';
+  b.setAttribute('aria-label', `badge ${badge}: tap to see its title`);
+  b.setAttribute('aria-expanded', 'false');
+  const toggle = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    reveal.hidden = !reveal.hidden;
+    b.classList.toggle('open', !reveal.hidden);
+    b.setAttribute('aria-expanded', String(!reveal.hidden));
+  };
+  b.addEventListener('click', toggle);
+  b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') toggle(e); });
+  return b;
+}
+
 export function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -172,9 +202,13 @@ export function openReader(memory, options = {}) {
   if (feeling) panel.appendChild(feeling);
   panel.appendChild(el('h2', null, memory.title || 'Untitled memory'));
 
-  const meta = [memory.author_name ? `by ${memory.author_name}` : 'Anonymous', formatDate(memory.created_at)];
+  const meta = [formatDate(memory.created_at)];
   if (memory.source_file_name) meta.push(memory.source_file_name);
-  panel.appendChild(el('p', 'meta', meta.filter(Boolean).join(' · ')));
+  const metaLine = el('p', 'meta');
+  metaLine.append(memory.author_name ? `by ${memory.author_name}` : 'Anonymous');
+  if (memory.badge) metaLine.append(' ', badgeTag(memory.badge, memory.badge_title, memory.badge_title_inline !== false));
+  metaLine.append(` · ${meta.filter(Boolean).join(' · ')}`);
+  panel.appendChild(metaLine);
 
   if (memory.image_path) {
     const img = el('img', 'reader-photo');

@@ -441,10 +441,16 @@ grant select on public.statue to anon, authenticated;
 grant insert, update on public.statue to authenticated;
 grant usage on sequence public.statue_id_seq to authenticated;
 
+-- The badge (a reward emoji) shown next to the poster's name on their discussion memories.
+alter table public.memories add column if not exists badge text;
+alter table public.memories add column if not exists badge_title text;
+-- true: the title shows next to the emoji; false: tap the emoji to see it.
+alter table public.memories add column if not exists badge_title_inline boolean not null default true;
+
 -- Visitors who aren't signed in only see the public columns (not which account posted it)
 revoke select on public.memories from anon;
 grant select (id, slot_index, status, format, title, body, author_name, image_path,
-              source_file_name, created_at, emotion, discussion_id, scale, reactions, monument_id) on public.memories to anon;
+              source_file_name, created_at, emotion, discussion_id, scale, reactions, monument_id, badge, badge_title, badge_title_inline) on public.memories to anon;
 grant select, update, delete on public.memories to authenticated;
 
 grant select, update on public.poster_addresses to authenticated;
@@ -584,6 +590,16 @@ create table if not exists public.rewards (
   active        boolean not null default true,
   created_at    timestamptz not null default now()
 );
+-- A reward can come with a badge: an emoji people can show next to their name on their discussion memories.
+alter table public.rewards add column if not exists badge text;
+alter table public.rewards add column if not exists badge_title text;   -- optional words shown with the emoji
+alter table public.rewards drop constraint if exists rewards_badge_check;
+alter table public.rewards add constraint rewards_badge_check
+  check (badge is null or (char_length(badge) between 1 and 8 and badge !~ '[[:alnum:][:space:]<>&"''`\\]'));
+alter table public.rewards drop constraint if exists rewards_badge_title_check;
+alter table public.rewards add constraint rewards_badge_title_check
+  check (badge_title is null or (badge is not null and char_length(badge_title) between 1 and 24
+                                 and badge_title = btrim(badge_title) and badge_title !~ '[<>]'));
 alter table public.rewards enable row level security;
 revoke all on public.rewards from anon, authenticated;
 grant select on public.rewards to anon, authenticated;
@@ -615,6 +631,140 @@ grant select on public.reward_claims to authenticated;
 drop policy if exists "claims: read own" on public.reward_claims;
 create policy "claims: read own" on public.reward_claims for select to authenticated
   using (user_id = (select auth.uid()) or public.is_staff());
+
+-- Badges: claiming a reward that has a badge lets you wear it. You wear one at a time (or none);
+-- it shows next to your name on your discussion memories (old and new).
+create table if not exists private.badge_choice (
+  user_id   uuid primary key references auth.users (id) on delete cascade,
+  reward_id bigint not null references public.rewards (id) on delete cascade
+);
+-- Your choice: show the badge title next to the emoji (true), or only when someone taps the emoji (false).
+alter table private.badge_choice add column if not exists title_inline boolean not null default true;
+revoke all on private.badge_choice from public, anon, authenticated;
+
+create or replace function private.my_badge(p_user uuid)
+returns text
+language sql stable security definer set search_path = '' as $$
+  select r.badge from private.badge_choice b
+    join public.rewards r on r.id = b.reward_id
+    join public.reward_claims c on c.reward_id = b.reward_id and c.user_id = b.user_id
+   where b.user_id = p_user;
+$$;
+revoke all on function private.my_badge(uuid) from public, anon, authenticated;
+
+create or replace function private.my_badge_title(p_user uuid)
+returns text
+language sql stable security definer set search_path = '' as $$
+  select r.badge_title from private.badge_choice b
+    join public.rewards r on r.id = b.reward_id
+    join public.reward_claims c on c.reward_id = b.reward_id and c.user_id = b.user_id
+   where b.user_id = p_user and r.badge is not null;
+$$;
+revoke all on function private.my_badge_title(uuid) from public, anon, authenticated;
+
+-- Puts someone's current badge on all their discussion memories.
+create or replace function private.refresh_badges(p_user uuid)
+returns void
+language sql volatile security definer set search_path = '' as $$
+  update public.memories set badge = private.my_badge(p_user), badge_title = private.my_badge_title(p_user),
+         badge_title_inline = coalesce((select title_inline from private.badge_choice where user_id = p_user), true)
+   where user_id = p_user and discussion_id is not null
+     and (badge is distinct from private.my_badge(p_user) or badge_title is distinct from private.my_badge_title(p_user)
+          or badge_title_inline is distinct from coalesce((select title_inline from private.badge_choice where user_id = p_user), true));
+$$;
+revoke all on function private.refresh_badges(uuid) from public, anon, authenticated;
+
+-- New discussion memories get the poster's badge (and nobody can set someone else's).
+create or replace function private.memory_badge()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  new.badge := case when new.user_id is not null and new.discussion_id is not null then private.my_badge(new.user_id) end;
+  new.badge_title := case when new.badge is not null then private.my_badge_title(new.user_id) end;
+  new.badge_title_inline := coalesce((select title_inline from private.badge_choice where user_id = new.user_id), true);
+  return new;
+end;
+$$;
+drop trigger if exists memory_badge on public.memories;
+create trigger memory_badge before insert on public.memories for each row execute function private.memory_badge();
+
+-- The team changes a reward's badge emoji, or deletes the reward: update the memories wearing it.
+create or replace function private.reward_badge_changed()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare v_user uuid;
+begin
+  if tg_op = 'DELETE' then
+    for v_user in select user_id from private.badge_choice where reward_id = old.id loop
+      update public.memories set badge = null, badge_title = null where user_id = v_user and discussion_id is not null;
+    end loop;
+    return old;
+  end if;
+  if new.badge is distinct from old.badge or new.badge_title is distinct from old.badge_title then
+    for v_user in select user_id from private.badge_choice where reward_id = new.id loop
+      if new.badge is null then delete from private.badge_choice where user_id = v_user; end if;
+      perform private.refresh_badges(v_user);
+    end loop;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists reward_badge_changed on public.rewards;
+create trigger reward_badge_changed after update on public.rewards for each row execute function private.reward_badge_changed();
+drop trigger if exists reward_badge_deleted on public.rewards;
+create trigger reward_badge_deleted before delete on public.rewards for each row execute function private.reward_badge_changed();
+revoke all on function private.memory_badge() from public, anon, authenticated;
+revoke all on function private.reward_badge_changed() from public, anon, authenticated;
+
+-- Signed in: the badges you've earned (claimed rewards with a badge) and the one you wear.
+create or replace function public.my_badges()
+returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'badges', coalesce((select jsonb_agg(jsonb_build_object('reward_id', r.id, 'badge', r.badge, 'badge_title', r.badge_title, 'title', r.title) order by c.created_at)
+                          from public.reward_claims c join public.rewards r on r.id = c.reward_id
+                         where c.user_id = auth.uid() and r.badge is not null), '[]'::jsonb),
+    'wearing', (select reward_id from private.badge_choice where user_id = auth.uid() and private.my_badge(auth.uid()) is not null),
+    'title_inline', coalesce((select title_inline from private.badge_choice where user_id = auth.uid()), true));
+$$;
+
+-- Signed in: wear one of your badges (null = none). Returns { badge, badge_title } now worn.
+drop function if exists public.set_my_badge(bigint);
+create or replace function public.set_my_badge(p_reward_id bigint)
+returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Sign in to wear a badge.'; end if;
+  if p_reward_id is null then
+    delete from private.badge_choice where user_id = auth.uid();
+  else
+    if not exists (select 1 from public.reward_claims c join public.rewards r on r.id = c.reward_id
+                    where c.user_id = auth.uid() and c.reward_id = p_reward_id and r.badge is not null) then
+      raise exception 'That badge isn’t yours yet: claim its reward first.';
+    end if;
+    insert into private.badge_choice (user_id, reward_id) values (auth.uid(), p_reward_id)
+      on conflict (user_id) do update set reward_id = excluded.reward_id;
+  end if;
+  perform private.refresh_badges(auth.uid());
+  return jsonb_build_object('badge', private.my_badge(auth.uid()), 'badge_title', private.my_badge_title(auth.uid()));
+end;
+$$;
+-- Signed in: show your badge title next to the emoji (true), or only when someone taps it (false).
+create or replace function public.set_badge_title_inline(p_inline boolean)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Sign in to change your badge.'; end if;
+  update private.badge_choice set title_inline = coalesce(p_inline, true) where user_id = auth.uid();
+  if not found then raise exception 'Wear a badge first.'; end if;
+  perform private.refresh_badges(auth.uid());
+end;
+$$;
+revoke all on function public.set_badge_title_inline(boolean) from public, anon, authenticated;
+grant execute on function public.set_badge_title_inline(boolean) to authenticated;
+
+revoke all on function public.my_badges() from public, anon, authenticated;
+revoke all on function public.set_my_badge(bigint) from public, anon, authenticated;
+grant execute on function public.my_badges() to authenticated;
+grant execute on function public.set_my_badge(bigint) to authenticated;
 
 create or replace function private.distance_m(lat1 double precision, lon1 double precision, lat2 double precision, lon2 double precision)
 returns double precision
@@ -855,6 +1005,12 @@ begin
   select coalesce(sum(points), 0) into v_total from public.point_events where user_id = auth.uid();
   if v_total < v_need then raise exception 'You need % connection points for this (you have %).', v_need, v_total; end if;
   insert into public.reward_claims (reward_id, user_id) values (p_reward_id, auth.uid()) on conflict do nothing;
+  -- A badge reward: wear it straight away if you aren't wearing one.
+  if (select badge from public.rewards where id = p_reward_id) is not null
+     and not exists (select 1 from private.badge_choice where user_id = auth.uid()) then
+    insert into private.badge_choice (user_id, reward_id) values (auth.uid(), p_reward_id);
+    perform private.refresh_badges(auth.uid());
+  end if;
 end;
 $$;
 

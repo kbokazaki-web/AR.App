@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
   <title>Your memories · Memory Space</title>
-  <link rel="stylesheet" href="css/style.css?v=20261221c">
+  <link rel="stylesheet" href="css/style.css?v=20261221f">
 </head>
 <body>
   <main class="page">
@@ -41,6 +41,13 @@
         <p class="points-total" id="points-total">…</p>
         <p class="small muted" id="points-how"></p>
         <div id="points-status" class="status" hidden></div>
+        <div id="badge-box" hidden>
+          <h3>Your badge</h3>
+          <p class="small muted">Shown next to your name on your discussion memories. Pick one, or none.</p>
+          <div class="badge-picks" id="badge-picks"></div>
+          <label class="check small" id="badge-inline-wrap" hidden><input type="checkbox" id="badge-inline"> Show the title next to the emoji (off: people tap the emoji to see it)</label>
+          <p class="small muted" id="badge-preview"></p>
+        </div>
         <h3>Rewards</h3>
         <div id="rewards-list"></div>
         <details style="margin-top:10px">

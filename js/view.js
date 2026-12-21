@@ -19,7 +19,7 @@ import { offsetMeters, distanceMeters, bearingDegrees, compassText, formatDistan
 import { openShareSheet } from './share.js';
 import { celebrateShrines, shrineAccess } from './unlocks.js';
 import { OrientationCamera } from './orientation.js';
-import { openReader, closeReader, formatDate, feelingTag, openInfo } from './reader.js';
+import { openReader, closeReader, formatDate, feelingTag, openInfo, badgeTag } from './reader.js';
 
 const $ = (id) => document.getElementById(id);
 const DEG = Math.PI / 180;
@@ -971,7 +971,9 @@ $('list-button').addEventListener('click', () => {
     t.textContent = memory.title || 'Untitled memory';
     const m = document.createElement('span');
     m.className = 'small muted';
-    m.textContent = `${memory.author_name || 'Anonymous'}${memory.image_path ? ' · photo' : ''} · ${formatDate(memory.created_at)}`;
+    m.append(memory.author_name || 'Anonymous');
+    if (memory.badge) m.append(' ', badgeTag(memory.badge, memory.badge_title, memory.badge_title_inline !== false));
+    m.append(`${memory.image_path ? ' · photo' : ''} · ${formatDate(memory.created_at)}`);
     const feeling = feelingTag(memory);
     row.append(...[feeling, t, m].filter(Boolean));
     row.addEventListener('click', () => { overlay.remove(); openMemory(memory); });

@@ -3,7 +3,7 @@
 import { supabase, emotionInfo, scaleInfo, fetchMonuments, createMonument, deleteMonument, monumentLinks, isConfigured, friendlyError, approveMemory, rejectMemory, restoreMemory, deleteMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset,
   fetchSettings, saveSetting, fetchScaleColors, setScaleColor, fetchReactionTypes, setReactionEmoji,
   setDraftOverlay, fetchDraft, draftCount, publishDraft, discardDraft, saveMonument, draftAssetChanges, undoAssetDraft,
-  fetchAllRewards, saveReward, deleteReward, fetchRewardClaims, markRewardGiven,
+  fetchAllRewards, saveReward, isBadge, deleteReward, fetchRewardClaims, markRewardGiven,
   approveDiscussion, rejectDiscussion, restoreDiscussion, deleteDiscussion, discussionLinks } from './backend.js';
 import { compassText, moveByMeters } from './geo.js';
 import { renderQrs } from './share.js';
@@ -1009,6 +1009,8 @@ async function loadRewards() {
       const title = el('input'); title.type = 'text'; title.maxLength = 80; title.value = r.title; title.setAttribute('aria-label', 'Reward');
       const desc = el('input'); desc.type = 'text'; desc.maxLength = 500; desc.value = r.description || ''; desc.placeholder = 'Details (optional)'; desc.setAttribute('aria-label', 'Details');
       const pts = el('input'); pts.type = 'number'; pts.min = '1'; pts.max = '100000'; pts.value = String(r.points_needed); pts.className = 'number-setting'; pts.setAttribute('aria-label', 'Points needed');
+      const badge = el('input'); badge.type = 'text'; badge.maxLength = 8; badge.value = r.badge || ''; badge.placeholder = 'Badge 🏅'; badge.className = 'badge-input'; badge.setAttribute('aria-label', 'Badge emoji (optional)');
+      const badgeTitle = el('input'); badgeTitle.type = 'text'; badgeTitle.maxLength = 24; badgeTitle.value = r.badge_title || ''; badgeTitle.placeholder = 'Badge title (optional)'; badgeTitle.className = 'badge-title-input'; badgeTitle.setAttribute('aria-label', 'Badge title (optional)');
       const activeLabel = el('label', 'check small');
       const active = el('input'); active.type = 'checkbox'; active.checked = r.active;
       activeLabel.append(active, ' Available');
@@ -1017,7 +1019,9 @@ async function loadRewards() {
       save.addEventListener('click', async () => {
         const n = Math.round(Number(pts.value));
         if (!title.value.trim() || !(n >= 1)) { status('rewards-status', 'Give it a name and a number of points.', 'error'); return; }
-        try { await saveReward({ id: r.id, title: title.value.trim(), description: desc.value.trim(), points_needed: n, active: active.checked }); status('rewards-status', `Saved “${title.value.trim()}”.`, 'ok'); loadRewards(); }
+        if (badge.value.trim() && !isBadge(badge.value)) { status('rewards-status', 'A badge is an emoji (or a few), with no letters or numbers.', 'error'); return; }
+        if (badgeTitle.value.trim() && !badge.value.trim()) { status('rewards-status', 'A badge title goes with a badge emoji: add the emoji too.', 'error'); return; }
+        try { await saveReward({ id: r.id, title: title.value.trim(), description: desc.value.trim(), points_needed: n, active: active.checked, badge: badge.value, badge_title: badgeTitle.value }); status('rewards-status', `Saved “${title.value.trim()}”.`, 'ok'); loadRewards(); }
         catch (err) { status('rewards-status', friendlyError(err), 'error'); }
       });
       del.addEventListener('click', async () => {
@@ -1025,7 +1029,7 @@ async function loadRewards() {
         try { await deleteReward(r.id); loadRewards(); } catch (err) { status('rewards-status', friendlyError(err), 'error'); }
       });
       const line = el('div', 'row');
-      line.append(pts, el('span', 'small muted', 'points'), activeLabel, save, del);
+      line.append(pts, el('span', 'small muted', 'points'), badge, badgeTitle, activeLabel, save, del);
       row.append(title, desc, line);
       list.appendChild(row);
     }
@@ -1036,9 +1040,11 @@ async function loadRewards() {
 $('rw-add').addEventListener('click', async () => {
   const n = Math.round(Number($('rw-points').value));
   if (!$('rw-title').value.trim() || !(n >= 1)) { status('rewards-status', 'Give it a name and a number of points.', 'error'); return; }
+  if ($('rw-badge').value.trim() && !isBadge($('rw-badge').value)) { status('rewards-status', 'A badge is an emoji (or a few), with no letters or numbers.', 'error'); return; }
+  if ($('rw-badge-title').value.trim() && !$('rw-badge').value.trim()) { status('rewards-status', 'A badge title goes with a badge emoji: add the emoji too.', 'error'); return; }
   try {
-    await saveReward({ title: $('rw-title').value.trim(), description: $('rw-desc').value.trim(), points_needed: n });
-    $('rw-title').value = ''; $('rw-desc').value = '';
+    await saveReward({ title: $('rw-title').value.trim(), description: $('rw-desc').value.trim(), points_needed: n, badge: $('rw-badge').value, badge_title: $('rw-badge-title').value });
+    $('rw-title').value = ''; $('rw-desc').value = ''; $('rw-badge').value = ''; $('rw-badge-title').value = '';
     status('rewards-status', 'Reward added.', 'ok');
     loadRewards();
   } catch (err) { status('rewards-status', friendlyError(err), 'error'); }

@@ -69,7 +69,7 @@ export function monumentLinks(id) {
 export async function fetchMemories(discussionId = null, monumentId = null) {
   let query = supabase
     .from('memories')
-    .select('id, slot_index, format, title, body, author_name, image_path, source_file_name, created_at, emotion, discussion_id, scale, reactions, monument_id')
+    .select('id, slot_index, format, title, body, author_name, image_path, source_file_name, created_at, emotion, discussion_id, scale, reactions, monument_id, badge, badge_title, badge_title_inline')
     .eq('status', 'approved');
   if (discussionId) query = query.eq('discussion_id', discussionId);
   else if (monumentId) query = query.eq('monument_id', monumentId);
@@ -638,13 +638,41 @@ export async function claimReward(id) {
 }
 
 /** Team: every reward (active or not). */
+/** Is this text a badge the database will take (1–8 characters, emoji/symbols only)? */
+export function isBadge(text) {
+  const t = (text || '').trim();
+  return t.length >= 1 && t.length <= 8 && !/[\p{L}\p{N}\s<>&"'`\\]/u.test(t);
+}
+
+/** Signed in: { badges: [{ reward_id, badge, title }], wearing: reward_id | null }. */
+export async function fetchMyBadges() {
+  const { data, error } = await supabase.rpc('my_badges');
+  if (error) throw error;
+  return data ?? { badges: [], wearing: null };
+}
+
+/** Signed in: wear one of your badges (null = none). Returns { badge, badge_title } now worn. */
+export async function setMyBadge(rewardId) {
+  const { data, error } = await supabase.rpc('set_my_badge', { p_reward_id: rewardId });
+  if (error) throw error;
+  return data;
+}
+
+/** Signed in: show your badge title next to the emoji (true), or only when someone taps the emoji (false). */
+export async function setBadgeTitleInline(inline) {
+  const { error } = await supabase.rpc('set_badge_title_inline', { p_inline: inline });
+  if (error) throw error;
+}
+
 export async function fetchAllRewards() {
   const { data, error } = await supabase.from('rewards').select('*').order('points_needed');
   if (error) throw error;
   return data ?? [];
 }
 export async function saveReward(reward) {
-  const row = { title: reward.title, description: reward.description || '', points_needed: reward.points_needed, active: reward.active !== false };
+  const row = { title: reward.title, description: reward.description || '', points_needed: reward.points_needed, active: reward.active !== false,
+    badge: (reward.badge || '').trim() || null,
+    badge_title: (reward.badge || '').trim() ? ((reward.badge_title || '').trim().slice(0, 24) || null) : null };
   const { error } = reward.id
     ? await supabase.from('rewards').update(row).eq('id', reward.id)
     : await supabase.from('rewards').insert(row);
