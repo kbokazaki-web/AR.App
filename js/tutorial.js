@@ -1,10 +1,10 @@
 // "How it works": a guided walkthrough on the real pages. A circle highlights each button or area,
 // with a short note next to it. On someone's first visit to the home page a pop-up asks whether
-// they'd like the tour. It carries on from page to page: home → monument viewer → add a memory →
+// they'd like the tour (anyone not signed in counts as new; signed-in people aren't asked). It carries on from page to page: home → monument viewer → add a memory →
 // discussions. Any "How it works" link or ? button (data-tutorial) starts the tour for that page.
 // Words live in TOURS below, so they're easy to change.
 
-const SEEN_KEY = 'memoryspace.tutorialSeen';
+const ASKED_KEY = 'memoryspace.tourAsked';   // asked already this visit (per browser tab session)
 const CONTINUE_KEY = 'memoryspace.tourContinue';
 const page = (location.pathname.split('/').pop() || 'index.html').replace(/\.html$/, '') || 'index';
 const isDiscussionView = new URLSearchParams(location.search).has('d');
@@ -242,7 +242,7 @@ export function startTour({ chain = true } = {}) {
   if (!tour) { location.href = 'index.html'; return; }
   if (!ui) buildUi();
   run = { tour, index: 0, steps: TOURS[tour].steps, chain };
-  try { localStorage.setItem(SEEN_KEY, '1'); sessionStorage.removeItem(CONTINUE_KEY); } catch {}
+  try { sessionStorage.setItem(ASKED_KEY, '1'); sessionStorage.removeItem(CONTINUE_KEY); } catch {}
   go(0, 1);
 }
 
@@ -278,14 +278,23 @@ export function askToTour() {
       <p class="small muted" style="margin:10px 0 0">You can start it later from “How it works”.</p>
     </div>`;
   document.body.appendChild(welcome);
-  const done = () => { try { localStorage.setItem(SEEN_KEY, '1'); } catch {} };
+  const done = () => { try { sessionStorage.setItem(ASKED_KEY, '1'); } catch {} };
   welcome.querySelector('.tour-yes').addEventListener('click', () => { done(); startTour(); });
   welcome.querySelector('.tour-no').addEventListener('click', () => { done(); closeWelcome(); });
   welcome.querySelector('.tour-yes').focus({ preventScroll: true });
 }
 
-function seen() {
-  try { return localStorage.getItem(SEEN_KEY) === '1'; } catch { return true; }
+/** Not signed in = a new visitor. (If the sign-in can't be checked, assume new.) */
+async function isNewVisitor() {
+  try {
+    const { currentUser, isConfigured } = await import('./backend.js');
+    if (!isConfigured()) return true;
+    return !(await currentUser());
+  } catch { return true; }
+}
+
+function askedThisVisit() {
+  try { return sessionStorage.getItem(ASKED_KEY) === '1'; } catch { return false; }
 }
 
 // Any element with data-tutorial starts this page's tour.
@@ -305,6 +314,7 @@ try {
 } catch {}
 if (continuing) {
   setTimeout(() => startTour(), page === 'view' ? 1200 : 500);
-} else if (document.body?.hasAttribute('data-tutorial-auto') && !seen()) {
-  setTimeout(askToTour, 500);
+} else if (document.body?.hasAttribute('data-tutorial-auto') && !askedThisVisit()) {
+  // Ask anyone who isn't signed in (once per visit, so coming back to the home page doesn't ask again).
+  isNewVisitor().then((isNew) => { if (isNew && !askedThisVisit() && !run) setTimeout(askToTour, 400); });
 }
