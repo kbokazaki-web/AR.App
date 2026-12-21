@@ -352,3 +352,11 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 .team-tabs button .badge { margin-left: 4px; }
 .team-tabs button.on .badge { background: #1a1407; color: var(--accent, #ffcf6b); }
 .start-place { margin: -2px 0 6px; font-weight: 600; color: var(--accent, #ffcf6b); }
+
+/* Type a location */
+.place-search { margin: 10px 0; }
+.place-search-row { align-items: stretch; }
+.place-search-row input { flex: 1; min-width: 0; }
+.place-search-row button { flex: none; width: auto; }
+.place-results { display: grid; gap: 6px; margin-top: 6px; }
+.place-result { text-align: left; justify-content: flex-start; font-size: .88rem; line-height: 1.35; padding: 9px 12px; white-space: normal; }

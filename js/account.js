@@ -6,6 +6,7 @@ import {
   fetchMyPoints, claimReward, fetchMyBadges, setMyBadge, setBadgeTitleInline,
 } from './backend.js';
 import { openReader, formatDate, el, feelingTag, badgeTag } from './reader.js';
+import { placeSearchBox } from './place-search.js';
 import { CONFIG } from './config.js';
 
 const $ = (id) => document.getElementById(id);
@@ -207,7 +208,22 @@ function pinPanel(d, count, needed) {
     });
     row.appendChild(unpin);
   }
-  box.append(el('p', 'small pin-warning', '⚠ Everyone who visits the site will be able to find this location, so pick it wisely: a public place where anyone is welcome, never a home or private address. It must also be at least 15 m from a main monument.'), indoorLabel, row);
+  // Or type a location instead of standing there.
+  const typed = placeSearchBox({
+    label: pinned ? 'Or move it to an address' : 'Or type a location',
+    placeholder: 'Street address or place name',
+    button: 'Find',
+    onPick: async (p) => {
+      if (!confirm(`Pin “${d.title}” at ${p.label}?\n\nEveryone who visits the site will be able to find this spot. Is it a public place where anyone is welcome?`)) return;
+      status('disc-status', 'Pinning...');
+      try {
+        await pinMyDiscussion(d.id, { lat: p.lat, lon: p.lon, indoor: indoor.checked });
+        await loadMyDiscussions();
+        status('disc-status', `“${d.title}” is pinned at ${p.label}. People can now find it there too.`, 'ok');
+      } catch (err) { status('disc-status', friendlyError(err), 'error'); }
+    },
+  });
+  box.append(el('p', 'small pin-warning', '⚠ Everyone who visits the site will be able to find this location, so pick it wisely: a public place where anyone is welcome, never a home or private address. It must also be at least 15 m from a main monument.'), indoorLabel, row, typed);
   return box;
 }
 

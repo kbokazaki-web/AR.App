@@ -6,6 +6,7 @@ import { supabase, emotionInfo, scaleInfo, fetchTeamMonuments as fetchMonuments,
   fetchAllRewards, saveReward, isBadge, deleteReward, fetchRewardClaims, markRewardGiven,
   approveDiscussion, rejectDiscussion, restoreDiscussion, deleteDiscussion, discussionLinks } from './backend.js';
 import { compassText, moveByMeters } from './geo.js';
+import { placeSearchBox } from './place-search.js';
 import { renderQrs } from './share.js';
 import { openReader, closeReader, formatDate, el, emotionTag, feelingTag, badgeTag } from './reader.js';
 
@@ -93,6 +94,21 @@ function initMap(lat, lon) {
 }
 
 $('heading').addEventListener('input', updateFacing);
+
+// Type a location: jump the pin there and fill in the city and address (saved with "Mount it here").
+$('monument-search').appendChild(placeSearchBox({
+  label: 'Find an address',
+  placeholder: 'e.g. 200 N Spring St, Los Angeles',
+  onPick: (p) => {
+    if (!marker) return;
+    marker.setLatLng([p.lat, p.lon]);
+    map.setView([p.lat, p.lon], 19);
+    updateFacing();
+    if (p.city) $('monument-city').value = p.city;
+    if (p.address) $('monument-address').value = p.address;
+    status('save-status', 'Pin moved to that address. Drag it onto the exact spot if needed, then tap “Mount it here”.');
+  },
+}));
 
 $('use-location').addEventListener('click', () => {
   status('save-status', 'Getting your location...');
@@ -239,6 +255,8 @@ $('save').addEventListener('click', () => {
     heading_known: true,
     location_hint: $('hint').value.trim(),
     indoor: $('indoor').checked,
+    city: $('monument-city').value.trim(),
+    address: $('monument-address').value.trim(),
   }, 'Mounted here.');
 });
 

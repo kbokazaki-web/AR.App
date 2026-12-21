@@ -47,6 +47,9 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 - **City and address**: each main monument has a city and a street address (team page › Monuments, with “Fill in
   from the map pin”). Everyone sees the city; the address, location hint and exact spot only reach visitors within
   the distance set in Monument settings (default 25 km), so the way there only shows to people in that city.
+- **Type a location**: instead of standing at the spot, a shrine's creator (Your account) can type an address or place
+  and pin the shrine there, and the team can type an address to move a monument's pin (then fine-tune it on the map).
+  Searches use OpenStreetMap; only the words typed are sent.
 - **Pinning safely**: pinning shows a warning that everyone visiting the site can find that location, and a
   discussion can't be pinned within 15 m of a placed main monument or 5 m of another pinned discussion.
 - **Memory counts** (team page › Site settings): how many memories the main monument needs to glow, altars and
