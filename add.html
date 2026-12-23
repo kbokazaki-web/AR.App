@@ -4,29 +4,29 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Add a memory · Memory Space</title>
-  <link rel="stylesheet" href="css/style.css?v=202612231420">
+  <link rel="stylesheet" href="css/style.css?v=202612231455">
   <script type="importmap">
     {
       "imports": {
-        "./js/account-status.js": "./js/account-status.js?v=202612231420",
-        "./js/account.js": "./js/account.js?v=202612231420",
-        "./js/add.js": "./js/add.js?v=202612231420",
-        "./js/backend.js": "./js/backend.js?v=202612231420",
-        "./js/browser-notice.js": "./js/browser-notice.js?v=202612231420",
-        "./js/config.js": "./js/config.js?v=202612231420",
-        "./js/discuss.js": "./js/discuss.js?v=202612231420",
-        "./js/geo.js": "./js/geo.js?v=202612231420",
-        "./js/home.js": "./js/home.js?v=202612231420",
-        "./js/login.js": "./js/login.js?v=202612231420",
-        "./js/monuments.js": "./js/monuments.js?v=202612231420",
-        "./js/orientation.js": "./js/orientation.js?v=202612231420",
-        "./js/owner.js": "./js/owner.js?v=202612231420",
-        "./js/place-search.js": "./js/place-search.js?v=202612231420",
-        "./js/reader.js": "./js/reader.js?v=202612231420",
-        "./js/share.js": "./js/share.js?v=202612231420",
-        "./js/tutorial.js": "./js/tutorial.js?v=202612231420",
-        "./js/unlocks.js": "./js/unlocks.js?v=202612231420",
-        "./js/view.js": "./js/view.js?v=202612231420"
+        "./js/account-status.js": "./js/account-status.js?v=202612231455",
+        "./js/account.js": "./js/account.js?v=202612231455",
+        "./js/add.js": "./js/add.js?v=202612231455",
+        "./js/backend.js": "./js/backend.js?v=202612231455",
+        "./js/browser-notice.js": "./js/browser-notice.js?v=202612231455",
+        "./js/config.js": "./js/config.js?v=202612231455",
+        "./js/discuss.js": "./js/discuss.js?v=202612231455",
+        "./js/geo.js": "./js/geo.js?v=202612231455",
+        "./js/home.js": "./js/home.js?v=202612231455",
+        "./js/login.js": "./js/login.js?v=202612231455",
+        "./js/monuments.js": "./js/monuments.js?v=202612231455",
+        "./js/orientation.js": "./js/orientation.js?v=202612231455",
+        "./js/owner.js": "./js/owner.js?v=202612231455",
+        "./js/place-search.js": "./js/place-search.js?v=202612231455",
+        "./js/reader.js": "./js/reader.js?v=202612231455",
+        "./js/share.js": "./js/share.js?v=202612231455",
+        "./js/tutorial.js": "./js/tutorial.js?v=202612231455",
+        "./js/unlocks.js": "./js/unlocks.js?v=202612231455",
+        "./js/view.js": "./js/view.js?v=202612231455"
       }
     }
   </script>
@@ -42,6 +42,10 @@
 <body>
   <main class="page" id="form-page">
     <p class="brand"><a href="index.html">Memory Space</a> <button type="button" class="link-button how-link small" data-tutorial>How it works</button></p>
+    <div class="card guest-recent" id="guest-recent" hidden>
+      <p class="small" style="margin:0 0 6px"><strong>Added in this window</strong> · you can still edit these until you close it</p>
+      <div id="guest-recent-list"></div>
+    </div>
     <h1 id="add-heading">Leave a memory</h1>
     <p class="muted" id="add-intro">Leave a memory, a thought or a reaction to the monument: something you remember, something it made you feel, or something you want others to know. It joins the monument as a glowing light for everyone who visits.</p>
     <div class="card discussion-card" id="discussion-card" hidden>
@@ -119,9 +123,27 @@
     <label class="check" style="margin-top:16px"><input type="checkbox" id="consent"> I understand my memory will be public at the monument.</label>
     <p class="small muted">Memories are checked for harmful words, links and personal details; some wait for the owner's approval. To stop abuse, a scrambled code of your network connection is kept (not your name or location).</p>
 
+    <p class="guest-warning" id="guest-warning" hidden><strong>You’re not signed in: you can edit or delete this memory only until you close this window. Once it’s closed, it can’t be changed.</strong> <a href="login.html?next=add.html" id="guest-signin">Sign in</a> to edit it any time.</p>
     <div id="status" class="status" hidden></div>
     <button id="submit" class="primary block" type="button" style="margin-top:16px">Add to the monument</button>
     <p class="small muted" style="text-align:center"><a href="view.html" id="see-link">See the monument</a> · <a href="discuss.html">Discussions</a></p>
+  </main>
+
+  <main class="page" id="guest-edit-page" hidden>
+    <p class="brand"><a href="index.html">Memory Space</a></p>
+    <h1>Edit your memory</h1>
+    <p class="guest-warning"><strong>You can edit or delete this memory only until you close this window.</strong></p>
+    <label for="edit-title">Title</label>
+    <input type="text" id="edit-title" maxlength="120">
+    <label for="edit-body">Your memory</label>
+    <textarea id="edit-body" maxlength="2000"></textarea>
+    <label for="edit-author">Your name (optional)</label>
+    <input type="text" id="edit-author" maxlength="40" placeholder="Leave blank to post as Anonymous" autocomplete="off">
+    <p class="small muted">Photos and the feeling you picked can’t be changed here.</p>
+    <div id="edit-status" class="status" hidden></div>
+    <button id="edit-save" class="primary block" type="button" style="margin-top:12px">Save changes</button>
+    <button id="edit-delete" class="block danger" type="button">Delete this memory</button>
+    <button id="edit-cancel" class="block" type="button">Back</button>
   </main>
 
   <main class="page" id="done-page" hidden>
@@ -132,11 +154,17 @@
     <p></p>
     <a class="button block" href="account.html" id="done-account" hidden>Edit or delete it later in Your memories</a>
     <p></p>
+    <div id="guest-done" hidden>
+      <p class="guest-warning"><strong>Want to change something? Do it before you close this window: after that, this memory can’t be edited or deleted.</strong></p>
+      <div class="row">
+        <button class="block" id="guest-edit-latest" type="button">✏️ Edit it</button>
+      </div>
+    </div>
     <button class="block" id="add-another" type="button">Add another memory</button>
   </main>
 
-  <script type="module" src="js/add.js?v=202612231420"></script>
-  <script type="module" src="js/tutorial.js?v=202612231420"></script>
-  <script type="module" src="js/browser-notice.js?v=202612231420"></script>
+  <script type="module" src="js/add.js?v=202612231455"></script>
+  <script type="module" src="js/tutorial.js?v=202612231455"></script>
+  <script type="module" src="js/browser-notice.js?v=202612231455"></script>
 </body>
 </html>

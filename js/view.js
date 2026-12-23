@@ -989,6 +989,17 @@ function markOpened(memory) {
   } catch {}
   updateListDot();
 }
+/** Mark every memory here as read: nothing added before now counts as new. */
+function markAllRead() {
+  const key = placeKey();
+  const now = new Date().toISOString();
+  try {
+    sessionStorage.setItem(`memoryspace.since.${key}`, now);
+    localStorage.setItem(`memoryspace.lastVisit.${key}`, now);
+  } catch {}
+  updateListDot();
+}
+
 /** A dot on the Memories button when there are new ones. */
 function updateListDot() {
   const info = seenInfo();
@@ -1011,7 +1022,7 @@ const SORTS = {
 };
 
 $('list-button').addEventListener('click', () => {
-  const info = seenInfo();
+  let info = seenInfo();
   const overlay = document.createElement('div');
   overlay.className = 'reader-overlay';
   const panel = document.createElement('div');
@@ -1019,7 +1030,8 @@ $('list-button').addEventListener('click', () => {
   const heading = document.createElement('h2');
   const fresh = state.memories.filter((m) => isNewMemory(m, info)).length;
   heading.textContent = `Memories (${state.memories.length})`;
-  if (fresh) heading.append(' ', Object.assign(document.createElement('span'), { className: 'new-pill', textContent: `${fresh} new` }));
+  const freshPill = Object.assign(document.createElement('span'), { className: 'new-pill', textContent: `${fresh} new` });
+  if (fresh) heading.append(' ', freshPill);
   panel.appendChild(heading);
   if (!state.memories.length) {
     const p = document.createElement('p');
@@ -1034,7 +1046,24 @@ $('list-button').addEventListener('click', () => {
     select.setAttribute('aria-label', 'Sort memories');
     for (const [key, [name]] of Object.entries(SORTS)) select.add(new Option(name, key, false, key === listSort));
     label.appendChild(select);
-    panel.appendChild(label);
+    const tools = document.createElement('div');
+    tools.className = 'list-tools';
+    tools.appendChild(label);
+    if (fresh) {
+      const readAll = document.createElement('button');
+      readAll.type = 'button';
+      readAll.className = 'link-button small';
+      readAll.textContent = 'Mark all as read';
+      readAll.addEventListener('click', () => {
+        markAllRead();
+        info = seenInfo();
+        freshPill.remove();
+        readAll.remove();
+        render();
+      });
+      tools.appendChild(readAll);
+    }
+    panel.appendChild(tools);
     select.addEventListener('change', () => {
       listSort = select.value;
       try { localStorage.setItem('memoryspace.listSort', listSort); } catch {}

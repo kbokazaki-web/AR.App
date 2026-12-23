@@ -1341,6 +1341,17 @@ $$;
 drop function if exists public.add_memory(text, text, text, text, text, text);        -- older versions
 drop function if exists public.add_memory(text, text, text, text, text, text, text);
 drop function if exists public.add_memory(text, text, text, text, text, text, text, bigint, smallint);
+drop function if exists public.add_memory(text, text, text, text, text, text, text, bigint, smallint, int);
+
+-- Visitors who aren't signed in can edit or delete a memory they just added while their browser
+-- window stays open: the page makes a random edit key, keeps it only for that window, and sends it
+-- with the memory. Only its fingerprint is stored here, and it stops working after 24 hours.
+create table if not exists private.memory_edit_tokens (
+  token_hash text primary key,
+  memory_id  bigint not null references public.memories (id) on delete cascade,
+  expires_at timestamptz not null default now() + interval '24 hours'
+);
+revoke all on private.memory_edit_tokens from public, anon, authenticated;
 create or replace function public.add_memory(
   p_format text,
   p_title text,
@@ -1351,7 +1362,8 @@ create or replace function public.add_memory(
   p_emotion text default null,
   p_discussion_id bigint default null,
   p_scale smallint default null,
-  p_monument_id int default null
+  p_monument_id int default null,
+  p_edit_token text default null
 ) returns text
 language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -1435,6 +1447,11 @@ begin
 
   insert into private.memory_posters (memory_id, ip_hash) values (v_id, v_hash);
   insert into private.post_log (ip_hash) values (v_hash);
+  if p_edit_token is not null and char_length(p_edit_token) between 32 and 128 then
+    delete from private.memory_edit_tokens where expires_at < now();
+    insert into private.memory_edit_tokens (token_hash, memory_id)
+    values (encode(sha256(convert_to(p_edit_token, 'UTF8')), 'hex'), v_id) on conflict do nothing;
+  end if;
 
   if v_status = 'approved' then perform private.award_memory_points(v_id); end if;   -- connection points bonus
   return v_status;
@@ -1500,8 +1517,25 @@ declare
   v_reason text;
 begin
   if auth.uid() is null then raise exception 'Sign in to edit your memories.'; end if;
-  select * into v_mem from public.memories where id = p_memory_id and user_id = auth.uid();
-  if not found then raise exception 'That memory isn’t yours, or it no longer exists.'; end if;
+  if not exists (select 1 from public.memories where id = p_memory_id and user_id = auth.uid()) then
+    raise exception 'That memory isn’t yours, or it no longer exists.';
+  end if;
+  return private.edit_memory_core(p_memory_id, p_title, p_body, p_author_name, p_emotion, p_scale);
+end;
+$$;
+
+-- The checks and the change shared by edit_my_memory (signed in) and edit_memory_with_token (not).
+create or replace function private.edit_memory_core(
+  p_memory_id bigint, p_title text, p_body text, p_author_name text, p_emotion text, p_scale smallint
+) returns text
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_mem    public.memories;
+  v_status text;
+  v_reason text;
+begin
+  select * into v_mem from public.memories where id = p_memory_id;
+  if not found then raise exception 'That memory no longer exists.'; end if;
   if v_mem.status = 'rejected' then raise exception 'The team removed this memory, so it can’t be edited.'; end if;
 
   p_title       := coalesce(trim(p_title), '');
@@ -1539,6 +1573,57 @@ begin
   return v_status;
 end;
 $$;
+revoke all on function private.edit_memory_core(bigint, text, text, text, text, smallint) from public, anon, authenticated;
+
+-- Not signed in: the memory your edit key belongs to (to show it for editing), or nothing.
+create or replace function private.memory_for_token(p_token text)
+returns bigint
+language sql stable security definer set search_path = '' as $$
+  select memory_id from private.memory_edit_tokens
+   where token_hash = encode(sha256(convert_to(coalesce(p_token, ''), 'UTF8')), 'hex') and expires_at > now();
+$$;
+revoke all on function private.memory_for_token(text) from public, anon, authenticated;
+
+create or replace function public.memory_with_token(p_token text)
+returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('id', m.id, 'title', m.title, 'body', m.body, 'author_name', m.author_name, 'emotion', m.emotion,
+                            'scale', m.scale, 'status', m.status, 'discussion_id', m.discussion_id, 'monument_id', m.monument_id,
+                            'format', m.format, 'image_path', m.image_path,
+                            'editable_until', (select expires_at from private.memory_edit_tokens
+                                                where token_hash = encode(sha256(convert_to(p_token, 'UTF8')), 'hex')))
+    from public.memories m where m.id = private.memory_for_token(p_token);
+$$;
+
+create or replace function public.edit_memory_with_token(
+  p_token text, p_title text, p_body text, p_author_name text default null, p_emotion text default null, p_scale smallint default null
+) returns text
+language plpgsql volatile security definer set search_path = '' as $$
+declare v_id bigint := private.memory_for_token(p_token);
+begin
+  if v_id is null then raise exception 'This memory can’t be edited any more (the window was closed, or it’s been a day). Sign in next time to keep editing.'; end if;
+  return private.edit_memory_core(v_id, p_title, p_body, p_author_name, p_emotion, p_scale);
+end;
+$$;
+
+-- Not signed in: delete the memory you just added. (Its photo, if any, is cleared up by the team.)
+create or replace function public.delete_memory_with_token(p_token text)
+returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare v_id bigint := private.memory_for_token(p_token);
+begin
+  if v_id is null then raise exception 'This memory can’t be deleted any more (the window was closed, or it’s been a day).'; end if;
+  delete from private.memory_reports where memory_id = v_id;
+  delete from private.memory_posters where memory_id = v_id;
+  delete from public.memories        where id = v_id;
+end;
+$$;
+revoke all on function public.memory_with_token(text) from public;
+revoke all on function public.edit_memory_with_token(text, text, text, text, text, smallint) from public;
+revoke all on function public.delete_memory_with_token(text) from public;
+grant execute on function public.memory_with_token(text) to anon, authenticated;
+grant execute on function public.edit_memory_with_token(text, text, text, text, text, smallint) to anon, authenticated;
+grant execute on function public.delete_memory_with_token(text) to anon, authenticated;
 
 -- Delete one of your memories for good. (The website deletes its photo first.)
 create or replace function public.delete_my_memory(p_memory_id bigint)
@@ -2066,7 +2151,7 @@ declare
   f text;
 begin
   foreach f in array array[
-    'public.add_memory(text, text, text, text, text, text, text, bigint, smallint, int)',
+    'public.add_memory(text, text, text, text, text, text, text, bigint, smallint, int, text)',
     'public.delete_monument(int)',
     'public.draft_set(text, text, jsonb)',
     'public.award_visit(text, bigint, double precision, double precision, double precision)',
@@ -2107,7 +2192,7 @@ end;
 $$;
 
 -- Visitors (signed in or not)
-grant execute on function public.add_memory(text, text, text, text, text, text, text, bigint, smallint, int) to anon, authenticated;
+grant execute on function public.add_memory(text, text, text, text, text, text, text, bigint, smallint, int, text) to anon, authenticated;
 grant execute on function public.report_memory(bigint, text)                   to anon, authenticated;
 grant execute on function public.create_discussion(text, text, double precision, double precision, boolean) to anon, authenticated;
 grant execute on function public.report_discussion(bigint, text)               to anon, authenticated;

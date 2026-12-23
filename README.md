@@ -53,6 +53,11 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 - **Memories list**: sort by most recent (default), oldest first or most reactions (remembered per device). Memories
   added since your last visit to that monument or altar (on a first visit, the last 3 days) that you haven't opened
   are marked **New**, with a count on the Memories button. Kept on the device only.
+- **Editing without an account**: visitors who aren't signed in see a bold warning before posting that they can only
+  edit or delete the memory until they close the window. After posting they get "Edit it", and the add page lists
+  "Added in this window" memories to edit or delete. Each memory gets a random edit key kept only in that window
+  (sessionStorage); the database stores just its fingerprint, and it stops working after 24 hours.
+- **Mark all as read**: in the memories list, clears the New marks for that monument or altar.
 - **Reaction types**: the team can add (up to 12), remove, rename and recolour reactions (Site & team tab), through
   the draft. Removing one takes it and its counts off every memory when published.
 - **City and address**: each main monument has a city and a street address (team page › Monuments, with “Fill in

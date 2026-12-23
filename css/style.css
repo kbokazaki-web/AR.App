@@ -393,3 +393,13 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 #list-button.has-new::after { content: attr(data-new); position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px;
   padding: 0 5px; border-radius: 999px; background: var(--accent, #ffcf6b); color: #1a1407; font-size: .7rem; font-weight: 800;
   display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px var(--bg, #0d0e12); }
+
+/* Not signed in: edit while the window is open */
+.guest-warning { margin: 14px 0 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--accent, #ffcf6b);
+  background: rgba(255, 207, 107, .08); font-size: .92rem; line-height: 1.45; }
+.guest-warning strong { color: var(--text, #f2efe9); }
+.guest-recent-row { align-items: center; gap: 8px; margin: 4px 0; }
+.guest-recent-row button { width: auto; flex: none; }
+#guest-edit-page textarea { min-height: 160px; }
+.memory-list .list-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0 0 6px; }
+.memory-list .list-tools .list-sort { margin: 0; }

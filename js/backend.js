@@ -168,7 +168,7 @@ export async function photoUrl(path) {
  * Sends a memory. Returns 'approved' (it's on the monument now) or 'pending' (waiting for the owner).
  * format: 'typed' | 'document'
  */
-export async function addMemory({ format, title, body, authorName = '', photoBlob = null, sourceFileName = null, emotion = null, discussionId = null, scale = null, monumentId = null }) {
+export async function addMemory({ format, title, body, authorName = '', photoBlob = null, sourceFileName = null, emotion = null, discussionId = null, scale = null, monumentId = null, editToken = null }) {
   const imagePath = photoBlob ? await uploadPhoto(photoBlob) : null;
   const { data, error } = await supabase.rpc('add_memory', {
     p_format: format,
@@ -181,9 +181,44 @@ export async function addMemory({ format, title, body, authorName = '', photoBlo
     p_discussion_id: discussionId || null,
     p_scale: scale || null,
     p_monument_id: discussionId ? null : (monumentId || null),
+    ...(editToken ? { p_edit_token: editToken } : {}),
   });
   if (error) throw error;
   return data;
+}
+
+// Not signed in: a memory can be edited or deleted while this browser window stays open (up to a
+// day). The edit keys are kept in sessionStorage, which the browser clears when the window closes.
+const EDIT_KEYS = 'memoryspace.editKeys';
+export function newEditToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+export function windowEditKeys() {
+  try { return JSON.parse(sessionStorage.getItem(EDIT_KEYS) || '[]'); } catch { return []; }
+}
+export function rememberEditKey(token, title) {
+  try { sessionStorage.setItem(EDIT_KEYS, JSON.stringify([...windowEditKeys(), { token, title, at: Date.now() }])); } catch {}
+}
+export function forgetEditKey(token) {
+  try { sessionStorage.setItem(EDIT_KEYS, JSON.stringify(windowEditKeys().filter((k) => k.token !== token))); } catch {}
+}
+export async function memoryWithToken(token) {
+  const { data, error } = await supabase.rpc('memory_with_token', { p_token: token });
+  if (error) throw error;
+  return data;   // null once the key no longer works
+}
+export async function editMemoryWithToken(token, { title, body, authorName, emotion = null, scale = null }) {
+  const { data, error } = await supabase.rpc('edit_memory_with_token', {
+    p_token: token, p_title: (title || '').trim(), p_body: (body || '').trim(),
+    p_author_name: (authorName || '').trim() || null, p_emotion: emotion, p_scale: scale,
+  });
+  if (error) throw error;
+  return data;
+}
+export async function deleteMemoryWithToken(token) {
+  const { error } = await supabase.rpc('delete_memory_with_token', { p_token: token });
+  if (error) throw error;
 }
 
 const REPORTED_KEY = 'memoryspace.reported';

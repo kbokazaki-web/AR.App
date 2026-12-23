@@ -2,6 +2,7 @@
 import {
   addMemory, preparePhoto, isConfigured, friendlyError, currentUser, fetchEmotions,
   fetchSettings, fetchDiscussion, fetchScaleColors, fetchMonuments, memoryInPerson,
+  newEditToken, windowEditKeys, rememberEditKey, forgetEditKey, memoryWithToken, editMemoryWithToken, deleteMemoryWithToken,
 } from './backend.js';
 import { CONFIG } from './config.js';
 import { unlockShrines } from './unlocks.js';
@@ -87,8 +88,118 @@ async function showAccountLine() {
     line.append(a, ' first. It’s optional.');
   }
   line.hidden = false;
+  $('guest-warning').hidden = Boolean(signedInUser);
+  const back = encodeURIComponent(location.pathname.split('/').pop() + location.search);
+  $('guest-signin').href = `login.html?next=${back}`;
+  showGuestRecent();
 }
 showAccountLine();
+
+// ---------------------------------------------------------------------------
+// Not signed in: memories added in this window can be edited or deleted until it's closed
+// ---------------------------------------------------------------------------
+let editing = null;   // { token, memory } while the edit page is open
+let lastToken = null;
+
+async function showGuestRecent() {
+  const box = $('guest-recent');
+  const keys = signedInUser ? [] : windowEditKeys();
+  if (!keys.length) { box.hidden = true; return; }
+  const list = $('guest-recent-list');
+  list.replaceChildren();
+  let shown = 0;
+  for (const k of keys.slice().reverse()) {
+    let m = null;
+    try { m = await memoryWithToken(k.token); } catch { continue; }
+    if (!m) { forgetEditKey(k.token); continue; }
+    const row = document.createElement('div');
+    row.className = 'row guest-recent-row';
+    const t = document.createElement('span');
+    t.className = 'grow';
+    t.textContent = m.title || m.body.slice(0, 40);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = 'Edit';
+    b.addEventListener('click', () => openGuestEdit(k.token, m));
+    row.append(t, b);
+    list.appendChild(row);
+    shown += 1;
+  }
+  box.hidden = !shown;
+}
+
+function showEditStatus(text, kind = '') {
+  const s = $('edit-status');
+  s.textContent = text;
+  s.className = `status ${kind}`;
+  s.hidden = !text;
+}
+
+async function openGuestEdit(token, memory = null) {
+  try { memory = memory || await memoryWithToken(token); } catch (err) { memory = null; }
+  if (!memory) {
+    forgetEditKey(token);
+    alert('This memory can’t be edited any more.');
+    return;
+  }
+  editing = { token, memory };
+  $('edit-title').value = memory.title || '';
+  $('edit-body').value = memory.body || '';
+  $('edit-author').value = memory.author_name || '';
+  showEditStatus('');
+  $('form-page').hidden = true;
+  $('done-page').hidden = true;
+  $('guest-edit-page').hidden = false;
+  window.scrollTo(0, 0);
+}
+
+$('edit-save').addEventListener('click', async () => {
+  if (!editing) return;
+  const body = $('edit-body').value.trim();
+  if (!body) { showEditStatus('Write something first.', 'error'); return; }
+  const button = $('edit-save');
+  button.disabled = true;
+  showEditStatus('Saving...');
+  try {
+    const status = await editMemoryWithToken(editing.token, {
+      title: $('edit-title').value.trim() || titleFrom(body), body, authorName: $('edit-author').value,
+      emotion: editing.memory.emotion, scale: editing.memory.scale,
+    });
+    editing.memory = { ...editing.memory, title: $('edit-title').value.trim(), body, author_name: $('edit-author').value.trim() };
+    showEditStatus(status === 'pending'
+      ? 'Saved. It will show again after a quick check by the team.'
+      : 'Saved. Remember: you can only change it until you close this window.', 'ok');
+    if (EMBED) toViewer('added', { status });
+  } catch (err) {
+    showEditStatus(friendlyError(err), 'error');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$('edit-delete').addEventListener('click', async () => {
+  if (!editing || !confirm('Delete this memory for good? This can’t be undone.')) return;
+  try {
+    await deleteMemoryWithToken(editing.token);
+    forgetEditKey(editing.token);
+    editing = null;
+    if (EMBED) toViewer('added', { status: 'deleted' });
+    alert('Your memory was deleted.');
+    window.location.reload();
+  } catch (err) {
+    showEditStatus(friendlyError(err), 'error');
+  }
+});
+
+$('edit-cancel').addEventListener('click', () => {
+  editing = null;
+  $('guest-edit-page').hidden = true;
+  $('form-page').hidden = false;
+  showGuestRecent();
+  window.scrollTo(0, 0);
+});
+
+$('guest-edit-latest').addEventListener('click', () => { if (lastToken) openGuestEdit(lastToken); });
 
 // ---------------------------------------------------------------------------
 // Emotion (optional): sets the colour of the memory on the monument
@@ -263,8 +374,11 @@ $('submit').addEventListener('click', async () => {
   const button = $('submit');
   button.disabled = true;
   button.textContent = photoBlob ? 'Uploading your photo...' : 'Adding...';
+  // Not signed in: an edit key, kept only for this window.
+  const editToken = signedInUser ? null : newEditToken();
   try {
     const status = await addMemory({
+      editToken,
       format: activeTab,
       title: $('title').value.trim() || titleFrom(body),
       body,
@@ -289,6 +403,11 @@ $('submit').addEventListener('click', async () => {
       $('done-view').textContent = 'See the monument';
     }
     $('done-account').hidden = !signedInUser;
+    if (editToken) {
+      rememberEditKey(editToken, $('title').value.trim() || titleFrom(body));
+      lastToken = editToken;
+    }
+    $('guest-done').hidden = !editToken;
     if (!discussionId && monumentId) $('done-view').href = `view.html?m=${monumentId}`;
     if (discussionId) {
       $('done-view').href = `view.html?d=${discussionId}`;
