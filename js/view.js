@@ -905,6 +905,7 @@ function rebuildMemoryNodes({ glide = true } = {}) {
 
 // Open a memory with a Report button. 3 reports hide it for the owner's review.
 function openMemory(memory) {
+  markOpened(memory);   // no longer "new" for this viewer
   openReader(memory, {
     reactions: 'interactive',
     onReport: async (m) => {
@@ -953,36 +954,118 @@ function openTopic() {
 // ---------------------------------------------------------------------------
 // Memories list
 // ---------------------------------------------------------------------------
+// "New" memories: added since your last visit to this monument or altar (on a first visit, the
+// last 3 days), and not opened yet. Kept on this device only. The visit's starting point is kept
+// for the tab's session, so a reload doesn't clear the marks.
+const FIRST_VISIT_DAYS = 3;
+function placeKey() {
+  return state.discussionId ? `d${state.discussionId}` : `m${state.statue?.id ?? state.monumentId ?? ''}`;
+}
+function seenInfo() {
+  const key = placeKey();
+  let since = null;
+  try { since = sessionStorage.getItem(`memoryspace.since.${key}`); } catch {}
+  if (!since) {
+    let last = null;
+    try { last = localStorage.getItem(`memoryspace.lastVisit.${key}`); } catch {}
+    since = last || new Date(Date.now() - FIRST_VISIT_DAYS * 86400000).toISOString();
+    try {
+      sessionStorage.setItem(`memoryspace.since.${key}`, since);
+      localStorage.setItem(`memoryspace.lastVisit.${key}`, new Date().toISOString());
+    } catch {}
+  }
+  let opened = [];
+  try { opened = JSON.parse(localStorage.getItem('memoryspace.opened') || '[]'); } catch {}
+  return { since, opened: new Set(opened) };
+}
+function isNewMemory(memory, info = seenInfo()) {
+  return memory.created_at > info.since && !info.opened.has(memory.id);
+}
+function markOpened(memory) {
+  try {
+    const list = JSON.parse(localStorage.getItem('memoryspace.opened') || '[]').filter((id) => id !== memory.id);
+    list.push(memory.id);
+    localStorage.setItem('memoryspace.opened', JSON.stringify(list.slice(-1000)));
+  } catch {}
+  updateListDot();
+}
+/** A dot on the Memories button when there are new ones. */
+function updateListDot() {
+  const info = seenInfo();
+  const n = state.memories.filter((m) => isNewMemory(m, info)).length;
+  const btn = $('list-button');
+  btn.dataset.new = n ? String(n) : '';
+  btn.classList.toggle('has-new', n > 0);
+  btn.setAttribute('aria-label', n ? `Memories (${n} new)` : 'Memories');
+}
+
+let listSort = 'recent';
+try { listSort = localStorage.getItem('memoryspace.listSort') || 'recent'; } catch {}
+const SORTS = {
+  recent: ['Most recent first', (a, b) => (b.created_at || '').localeCompare(a.created_at || '')],
+  oldest: ['Oldest first', (a, b) => (a.created_at || '').localeCompare(b.created_at || '')],
+  reactions: ['Most reactions', (a, b) => {
+    const t = (m) => Object.values(m.reactions || {}).reduce((x, y) => x + y, 0);
+    return t(b) - t(a) || (b.created_at || '').localeCompare(a.created_at || '');
+  }],
+};
+
 $('list-button').addEventListener('click', () => {
+  const info = seenInfo();
   const overlay = document.createElement('div');
   overlay.className = 'reader-overlay';
   const panel = document.createElement('div');
-  panel.className = 'reader';
+  panel.className = 'reader memory-list';
   const heading = document.createElement('h2');
+  const fresh = state.memories.filter((m) => isNewMemory(m, info)).length;
   heading.textContent = `Memories (${state.memories.length})`;
+  if (fresh) heading.append(' ', Object.assign(document.createElement('span'), { className: 'new-pill', textContent: `${fresh} new` }));
   panel.appendChild(heading);
   if (!state.memories.length) {
     const p = document.createElement('p');
     p.className = 'muted';
     p.textContent = 'No memories yet. Be the first: tap Add a memory.';
     panel.appendChild(p);
+  } else {
+    const label = document.createElement('label');
+    label.className = 'small muted list-sort';
+    label.textContent = 'Sort ';
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', 'Sort memories');
+    for (const [key, [name]] of Object.entries(SORTS)) select.add(new Option(name, key, false, key === listSort));
+    label.appendChild(select);
+    panel.appendChild(label);
+    select.addEventListener('change', () => {
+      listSort = select.value;
+      try { localStorage.setItem('memoryspace.listSort', listSort); } catch {}
+      render();
+    });
   }
-  [...state.memories].reverse().forEach((memory) => {
-    const row = document.createElement('button');
-    row.className = 'block';
-    row.style.cssText = 'justify-content:flex-start;text-align:left;margin:6px 0;flex-direction:column;align-items:flex-start;gap:2px';
-    const t = document.createElement('span');
-    t.textContent = memory.title || 'Untitled memory';
-    const m = document.createElement('span');
-    m.className = 'small muted';
-    m.append(memory.author_name || 'Anonymous');
-    if (memory.badge) m.append(' ', badgeTag(memory.badge, memory.badge_title, memory.badge_title_inline !== false));
-    m.append(`${memory.image_path ? ' · photo' : ''} · ${formatDate(memory.created_at)}`);
-    const feeling = feelingTag(memory);
-    row.append(...[feeling, t, m].filter(Boolean));
-    row.addEventListener('click', () => { overlay.remove(); openMemory(memory); });
-    panel.appendChild(row);
-  });
+  const rows = document.createElement('div');
+  panel.appendChild(rows);
+
+  function render() {
+    rows.replaceChildren();
+    [...state.memories].sort((SORTS[listSort] || SORTS.recent)[1]).forEach((memory) => {
+      const isNew = isNewMemory(memory, info);
+      const row = document.createElement('button');
+      row.className = `block memory-list-row${isNew ? ' is-new' : ''}`;
+      const t = document.createElement('span');
+      t.className = 'memory-list-title';
+      t.textContent = memory.title || 'Untitled memory';
+      if (isNew) t.prepend(Object.assign(document.createElement('span'), { className: 'new-pill', textContent: 'New' }), ' ');
+      const m = document.createElement('span');
+      m.className = 'small muted';
+      m.append(memory.author_name || 'Anonymous');
+      if (memory.badge) m.append(' ', badgeTag(memory.badge, memory.badge_title, memory.badge_title_inline !== false));
+      m.append(`${memory.image_path ? ' · photo' : ''} · ${formatDate(memory.created_at)}`);
+      const feeling = feelingTag(memory);
+      row.append(...[feeling, t, m].filter(Boolean));
+      row.addEventListener('click', () => { overlay.remove(); openMemory(memory); });
+      rows.appendChild(row);
+    });
+  }
+  render();
   overlay.appendChild(panel);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
   document.body.appendChild(overlay);
@@ -1033,6 +1116,7 @@ async function refresh() {
         || m.emotion !== state.memories[i]?.emotion || m.scale !== state.memories[i]?.scale);
     state.emotionKey = emotionKey;
     state.memories = memories;
+    updateListDot();
     if (changed) rebuildMemoryNodes();
     updateMonumentGlow();   // picks up colour changes too
     updateHighlights();     // reactions change without rebuilding the memories

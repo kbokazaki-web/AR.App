@@ -381,3 +381,15 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 .reaction-type-row.removed { opacity: .5; }
 .reaction-type-row.removed .emoji-input { text-decoration: line-through; }
 .reaction-add-label { margin: 12px 0 4px; }
+
+/* Memories list: sort + "new" */
+.memory-list .list-sort { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+.memory-list .list-sort select { width: auto; padding: 6px 10px; }
+.memory-list-row { justify-content: flex-start; text-align: left; margin: 6px 0; flex-direction: column; align-items: flex-start; gap: 2px; }
+.memory-list-row.is-new { border-color: var(--accent, #ffcf6b); background: rgba(255, 207, 107, .07); }
+.new-pill { display: inline-block; font-size: .7rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase;
+  padding: 2px 7px; border-radius: 999px; background: var(--accent, #ffcf6b); color: #1a1407; vertical-align: 2px; }
+#list-button { position: relative; }
+#list-button.has-new::after { content: attr(data-new); position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px;
+  padding: 0 5px; border-radius: 999px; background: var(--accent, #ffcf6b); color: #1a1407; font-size: .7rem; font-weight: 800;
+  display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px var(--bg, #0d0e12); }

@@ -50,6 +50,11 @@ address a strike (2 = always reviewed, 4 = blocked); max 10 memories per hour pe
 - **Monuments page** (`monuments.html`): every main monument to pick from, with its city, memory count and buttons to
   see it or add a memory. With the visitor's location: distances, nearest first, and addresses for those in their
   city. The home page's "See the monuments" opens it, and the viewer links back with "Choose another monument".
+- **Memories list**: sort by most recent (default), oldest first or most reactions (remembered per device). Memories
+  added since your last visit to that monument or altar (on a first visit, the last 3 days) that you haven't opened
+  are marked **New**, with a count on the Memories button. Kept on the device only.
+- **Reaction types**: the team can add (up to 12), remove, rename and recolour reactions (Site & team tab), through
+  the draft. Removing one takes it and its counts off every memory when published.
 - **City and address**: each main monument has a city and a street address (team page › Monuments, with “Fill in
   from the map pin”). Everyone sees the city; the address, location hint and exact spot only reach visitors within
   the distance set in Monument settings (default 25 km), so the way there only shows to people in that city.
