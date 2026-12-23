@@ -1,7 +1,7 @@
 // Team page. Owners: mount / move / unmount the monument, moderate, manage the team.
 // Moderators: moderate only. Signed-in accounts that aren't on the team can join with an invite code.
 import { supabase, emotionInfo, scaleInfo, fetchTeamMonuments as fetchMonuments, createMonument, deleteMonument, monumentLinks, isConfigured, friendlyError, approveMemory, rejectMemory, restoreMemory, deleteMemory, photoUrl, myRole, currentUser, signOut, fetchEmotions, setEmotionColor, fetchSiteAssets, uploadSiteAsset, removeSiteAsset,
-  fetchSettings, saveSetting, fetchScaleColors, setScaleColor, fetchReactionTypes, setReactionEmoji,
+  fetchSettings, saveSetting, fetchScaleColors, setScaleColor, fetchReactionTypes, setReactionEmoji, setReactionDetails, addReactionType, removeReactionType, keepReactionType,
   setDraftOverlay, fetchDraft, draftCount, publishDraft, discardDraft, saveMonument, draftAssetChanges, undoAssetDraft,
   fetchAllRewards, saveReward, isBadge, deleteReward, fetchRewardClaims, markRewardGiven,
   approveDiscussion, rejectDiscussion, restoreDiscussion, deleteDiscussion, discussionLinks } from './backend.js';
@@ -843,32 +843,84 @@ async function loadScaleColors() {
   }
 }
 
+const MAX_REACTIONS = 12;
+
 async function loadReactionTypes() {
   const list = $('reaction-types');
   list.replaceChildren();
   let types;
-  try { types = await fetchReactionTypes({ fresh: true }); }
+  try { types = await fetchReactionTypes({ fresh: true, includeRemoved: true }); }
   catch (err) { status('reactions-status', friendlyError(err), 'error'); return; }
   reactionEmoji = Object.fromEntries(types.map((t) => [t.key, t.emoji]));
+  const kept = types.filter((t) => !t._removed);
+  const save = async (fn, ok) => {
+    status('reactions-status', 'Saving...');
+    try { await fn(); status('reactions-status', `${ok} ${DRAFT_NOTE}`, 'ok'); }
+    catch (err) { status('reactions-status', friendlyError(err), 'error'); }
+    loadReactionTypes();
+    refreshDraftBar();
+  };
   for (const t of types) {
-    const row = el('div', 'color-row');
-    const input = el('input');
-    input.type = 'text';
-    input.value = t.emoji;
-    input.maxLength = 16;
-    input.className = 'emoji-input';
-    input.setAttribute('aria-label', `Emoji for ${t.label || t.key}`);
-    const name = el('span', 'grow small muted', t.label || t.key);
-    input.addEventListener('change', async () => {
-      const v = input.value.trim();
-      if (!v) { input.value = t.emoji; return; }
-      status('reactions-status', 'Saving...');
-      try { await setReactionEmoji(t.key, v); t.emoji = v; reactionEmoji[t.key] = v; status('reactions-status', `Reaction → ${v}. ${DRAFT_NOTE}`, 'ok'); }
-      catch (err) { input.value = t.emoji; status('reactions-status', friendlyError(err), 'error'); }
-    });
-    row.append(input, name);
+    const row = el('div', `color-row reaction-type-row${t._removed ? ' removed' : ''}`);
+    const emoji = el('input');
+    emoji.type = 'text';
+    emoji.value = t.emoji;
+    emoji.maxLength = 16;
+    emoji.className = 'emoji-input';
+    emoji.setAttribute('aria-label', `Emoji for ${t.label || t.key}`);
+    const name = el('input');
+    name.type = 'text';
+    name.value = t.label || '';
+    name.maxLength = 30;
+    name.placeholder = 'Name';
+    name.className = 'grow reaction-name';
+    name.setAttribute('aria-label', `Name of the ${t.emoji} reaction`);
+    const color = el('input');
+    color.type = 'color';
+    color.value = t.color || '#ffffff';
+    color.title = 'Glow colour (a monument glows in its most-used reaction’s colour)';
+    color.setAttribute('aria-label', `Glow colour for ${t.label || t.emoji}`);
+    const remove = el('button', null, t._removed ? 'Keep' : 'Remove');
+    remove.type = 'button';
+    if (t._removed) {
+      emoji.disabled = name.disabled = color.disabled = true;
+      remove.addEventListener('click', () => save(() => keepReactionType(t.key), `Keeping ${t.emoji}.`));
+    } else {
+      emoji.addEventListener('change', () => {
+        const v = emoji.value.trim();
+        if (!v) { emoji.value = t.emoji; return; }
+        save(() => (t._new ? setReactionDetails(t.key, { new: true, emoji: v, label: name.value.trim(), color: color.value }) : setReactionEmoji(t.key, v)), `Reaction → ${v}.`);
+      });
+      name.addEventListener('change', () => save(() => setReactionDetails(t.key, t._new ? { new: true, emoji: t.emoji, label: name.value.trim(), color: color.value } : { label: name.value.trim() }), 'Name saved.'));
+      color.addEventListener('change', () => save(() => setReactionDetails(t.key, t._new ? { new: true, emoji: t.emoji, label: name.value.trim(), color: color.value } : { color: color.value }), 'Colour saved.'));
+      remove.disabled = kept.length <= 1;
+      if (remove.disabled) remove.title = 'Keep at least one reaction.';
+      remove.addEventListener('click', () => {
+        const counted = !t._new;
+        if (counted && !confirm(`Remove the ${t.emoji} ${t.label || ''} reaction? When you publish, it’s taken off every memory, along with its counts.`)) return;
+        save(() => removeReactionType(t.key, t._new), t._new ? `Dropped ${t.emoji}.` : `${t.emoji} will be removed when you publish.`);
+      });
+    }
+    row.append(emoji, name, color, remove);
+    if (t._new) row.appendChild(el('span', 'status-pill wait', 'new'));
     list.appendChild(row);
   }
+  // Add a reaction
+  const add = el('div', 'color-row reaction-add');
+  const e = el('input'); e.type = 'text'; e.maxLength = 16; e.placeholder = '🙂'; e.className = 'emoji-input'; e.setAttribute('aria-label', 'New reaction emoji');
+  const n = el('input'); n.type = 'text'; n.maxLength = 30; n.placeholder = 'Name, e.g. Wave'; n.className = 'grow reaction-name'; n.setAttribute('aria-label', 'New reaction name');
+  const c = el('input'); c.type = 'color'; c.value = '#ffffff'; c.setAttribute('aria-label', 'New reaction glow colour');
+  const go = el('button', 'primary', 'Add');
+  go.type = 'button';
+  const full = kept.length >= MAX_REACTIONS;
+  go.disabled = full;
+  go.addEventListener('click', () => {
+    if (!e.value.trim()) { status('reactions-status', 'Type or paste an emoji for the new reaction.', 'error'); e.focus(); return; }
+    save(() => addReactionType({ emoji: e.value, label: n.value, color: c.value }), `Added ${e.value.trim()}.`);
+  });
+  add.append(e, n, c, go);
+  list.appendChild(el('p', 'small muted reaction-add-label', full ? `That’s the most (${MAX_REACTIONS}). Remove one to add another.` : 'Add a reaction'));
+  list.appendChild(add);
 }
 
 // ---------------------------------------------------------------------------
@@ -1195,7 +1247,11 @@ function describeDraft(c) {
   for (const [k, v] of Object.entries(c.settings || {})) out.push(`${names[k] || k}: ${typeof v === 'boolean' ? (v ? 'on' : 'off') : v}`);
   for (const [k, v] of Object.entries(c.emotions || {})) out.push(`${emotionInfo(k)?.label || k} colour → ${v.color}`);
   for (const [k, v] of Object.entries(c.scales || {})) out.push(`Slider step ${k}: ${[v.label && `“${v.label}”`, v.color].filter(Boolean).join(', ')}`);
-  for (const [k, v] of Object.entries(c.reactions || {})) out.push(`Reaction → ${v.emoji}`);
+  for (const [, v] of Object.entries(c.reactions || {})) {
+    if (v.removed) out.push('Remove a reaction');
+    else if (v.new) out.push(`New reaction ${v.emoji}${v.label ? ` ${v.label}` : ''}`);
+    else out.push(v.emoji ? `Reaction → ${v.emoji}` : `Reaction ${v.label != null ? 'name' : 'colour'}`);
+  }
   for (const [k, v] of Object.entries(c.assets || {})) out.push(`${ASSET_NAME[k] || k}: ${v.removed ? 'back to the default' : 'new upload'}`);
   for (const [k, v] of Object.entries(c.monuments || {})) {
     const title = v.title || monuments.find((m) => m.id === Number(k))?.title || `Monument ${k}`;

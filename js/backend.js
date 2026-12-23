@@ -805,13 +805,22 @@ export async function setScaleColor(level, { color, label }) {
 // Emoji reactions
 // ---------------------------------------------------------------------------
 let reactionList = [];
-export async function fetchReactionTypes({ fresh = false } = {}) {
-  if (reactionList.length && !fresh) return reactionList;
+/**
+ * The reactions people can give. With a draft (team page / preview): new ones are added, and
+ * removed ones are left out, or kept and marked _removed with includeRemoved (the team page).
+ */
+export async function fetchReactionTypes({ fresh = false, includeRemoved = false } = {}) {
+  if (reactionList.length && !fresh && !includeRemoved) return reactionList;
   const { data, error } = await supabase.from('reaction_types').select('key, emoji, label, color, sort').order('sort');
   if (error) throw error;
   const d = (await overlay())?.reactions || {};
-  reactionList = (data ?? []).map((r) => (d[r.key] ? { ...r, ...d[r.key], _draft: true } : r));
-  return reactionList;
+  const all = (data ?? []).map((r) => (d[r.key]
+    ? { ...r, ...d[r.key], _draft: true, _removed: Boolean(d[r.key].removed) } : r));
+  for (const [key, v] of Object.entries(d)) {
+    if (v.new && !all.some((r) => r.key === key)) all.push({ key, emoji: v.emoji, label: v.label || '', color: v.color || '#FFFFFF', sort: 999, _draft: true, _new: true });
+  }
+  reactionList = all.filter((r) => !r._removed);
+  return includeRemoved ? all : reactionList;
 }
 export function reactionTypes() { return reactionList; }
 
@@ -826,6 +835,32 @@ export async function setReactionColor(key, color) {
 export async function setReactionEmoji(key, emoji) {
   await draftSet('reactions', key, { emoji });
   reactionList = reactionList.map((r) => (r.key === key ? { ...r, emoji, _draft: true } : r));
+}
+
+/** Team: change a reaction's name or colour (to the draft). */
+export async function setReactionDetails(key, changes) {
+  await draftSet('reactions', key, changes);
+}
+
+/** Team: add a reaction (to the draft). Returns its key. */
+export async function addReactionType({ emoji, label = '', color = '#FFFFFF' }) {
+  const letters = 'abcdefghijklmnopqrstuvwxyz';
+  const key = `r_${Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => letters[n % 26]).join('')}`;
+  await draftSet('reactions', key, { new: true, emoji: emoji.trim(), label: label.trim(), color });
+  return key;
+}
+
+/** Team: remove a reaction (to the draft); a new one not yet published is just dropped. */
+export async function removeReactionType(key, isNew = false) {
+  await draftSet('reactions', key, isNew ? null : { removed: true });
+}
+
+/** Team: undo removing a reaction (keeps any other draft changes to it). */
+export async function keepReactionType(key) {
+  const draft = await fetchDraft();
+  const { removed, ...rest } = draft?.reactions?.[key] || {};
+  await draftSet('reactions', key, null);
+  if (Object.keys(rest).length) await draftSet('reactions', key, rest);
 }
 
 /** A random id kept on this device, so people without an account count once per reaction. */

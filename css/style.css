@@ -372,3 +372,12 @@ input.switch:checked::after { transform: translateX(20px); background: var(--acc
 .points-summary strong { font-size: 1.15rem; }
 .points-summary > div:last-child strong { color: var(--accent, #ffcf6b); }
 .points-history li.spent strong { color: var(--muted, #a6a3ab); }
+
+/* Team: reaction types */
+.reaction-type-row, .reaction-add { gap: 8px; flex-wrap: nowrap; }
+.reaction-type-row .reaction-name, .reaction-add .reaction-name { min-width: 0; }
+.reaction-type-row input[type=color], .reaction-add input[type=color] { width: 40px; height: 36px; padding: 2px; flex: none; }
+.reaction-type-row button, .reaction-add button { flex: none; width: auto; }
+.reaction-type-row.removed { opacity: .5; }
+.reaction-type-row.removed .emoji-input { text-decoration: line-through; }
+.reaction-add-label { margin: 12px 0 4px; }

@@ -264,7 +264,7 @@ insert into public.scale_colors (level, label, color) values
   (8, 'Very negative', '#E5484D')
 on conflict (level) do nothing;   -- keeps colours the team already changed
 
--- Emoji reactions on memories: 5 kinds (team can change the emoji), one of each per person.
+-- Emoji reactions on memories: 5 kinds to start (the team can change, add and remove them), one of each per person.
 create table if not exists public.reaction_types (
   key        text primary key check (key ~ '^[a-z_]{2,20}$'),
   emoji      text not null check (char_length(emoji) between 1 and 16),
@@ -272,12 +272,16 @@ create table if not exists public.reaction_types (
   sort       int not null default 0,
   updated_at timestamptz not null default now()
 );
-insert into public.reaction_types (key, emoji, label, sort) values
+-- The starting five, only when there are none yet (so re-running this file never brings back
+-- reactions the team removed).
+insert into public.reaction_types (key, emoji, label, sort)
+select * from (values
   ('love',     '❤️', 'Love',       1),
   ('hug',      '🫂', 'Hug',        2),
   ('sad',      '😢', 'Sad',        3),
   ('mindblown','🤯', 'Mind blown', 4),
-  ('phew',     '😓', 'Phew',       5)
+  ('phew',     '😓', 'Phew',       5)) as d(key, emoji, label, sort)
+where not exists (select 1 from public.reaction_types)
 on conflict (key) do nothing;
 
 -- Each reaction's colour: a monument whose memories have more than 5 reactions glows (light
@@ -1169,8 +1173,18 @@ begin
   elsif p_section = 'scales' then
     if p_key !~ '^[1-8]$' then raise exception 'Unknown slider step.'; end if;
   elsif p_section = 'reactions' then
-    if not exists (select 1 from public.reaction_types where key = p_key) then raise exception 'Unknown reaction.'; end if;
-    if p_value is not null and char_length(coalesce(p_value->>'emoji', '')) not between 1 and 16 then raise exception 'Pick an emoji.'; end if;
+    -- A new reaction ({"new": true, emoji, label, color}), a removal ({"removed": true}) or a change.
+    if p_value is not null and p_value ? 'new' then
+      if p_key !~ '^[a-z_]{2,20}$' then raise exception 'Unknown reaction.'; end if;
+      if exists (select 1 from public.reaction_types where key = p_key) then raise exception 'That reaction already exists.'; end if;
+    elsif not exists (select 1 from public.reaction_types where key = p_key) then
+      raise exception 'Unknown reaction.';
+    end if;
+    if p_value is not null and not (p_value ? 'removed') then
+      if (p_value ? 'emoji' or p_value ? 'new') and char_length(coalesce(trim(p_value->>'emoji'), '')) not between 1 and 16 then raise exception 'Pick an emoji.'; end if;
+      if p_value ? 'label' and char_length(trim(p_value->>'label')) > 30 then raise exception 'Names are up to 30 characters.'; end if;
+      if p_value ? 'color' and coalesce(p_value->>'color', '') !~ '^#[0-9a-fA-F]{6}$' then raise exception 'That isn’t a colour.'; end if;
+    end if;
   elsif p_section = 'assets' then
     if p_key not in ('monument', 'monument_float', 'memory', 'altar', 'altar_float', 'shrine', 'shrine_float', 'shrine_memory') then raise exception 'Unknown model.'; end if;
     if p_value is not null and not (p_value ? 'removed') and coalesce(p_value->>'path', '') !~ ('^' || p_key || '-[0-9]+\.(glb|gltf|fbx|obj|stl|ply|dae|3mf|usdz)$') then
@@ -1249,8 +1263,23 @@ begin
      where level = k::int;
   end loop;
   for k, v in select * from jsonb_each(coalesce(c->'reactions', '{}')) loop
-    update public.reaction_types set emoji = coalesce(v->>'emoji', emoji), updated_at = now() where key = k;
+    if v ? 'removed' then
+      -- Removing a reaction takes its counts off every memory too.
+      delete from public.reaction_types where key = k;
+      update public.memories set reactions = reactions - k where reactions ? k;
+    elsif v ? 'new' then
+      insert into public.reaction_types (key, emoji, label, color, sort)
+      values (k, trim(v->>'emoji'), coalesce(trim(v->>'label'), ''), coalesce(v->>'color', '#FFFFFF'),
+              (select coalesce(max(sort), 0) + 1 from public.reaction_types))
+      on conflict (key) do nothing;
+    else
+      update public.reaction_types set emoji = coalesce(nullif(trim(v->>'emoji'), ''), emoji),
+             label = coalesce(trim(v->>'label'), label), color = coalesce(v->>'color', color), updated_at = now()
+       where key = k;
+    end if;
   end loop;
+  if not exists (select 1 from public.reaction_types) then raise exception 'Keep at least one reaction.'; end if;
+  if (select count(*) from public.reaction_types) > 12 then raise exception 'There can be up to 12 reactions.'; end if;
   for k, v in select * from jsonb_each(coalesce(c->'assets', '{}')) loop
     select path into v_old from public.site_assets where name = k;
     if v ? 'removed' then
