@@ -66,6 +66,7 @@ const PLACING_TIPS = [
   'Stand about an arm’s length back, around 1 m (3 ft), with the surface in view.',
   'Move your phone slowly and give it a few seconds to find the surface.',
   'Too big or small for the table? Use Size, or pinch with two fingers.',
+  'Once it’s set down it stays put, like a real object: walk around it to see every side and the memories behind it. Turning your phone won’t spin it.',
   'Tap the relic to read the topic, and tap a light to read a memory.',
 ];
 const visible = (el) => Boolean(el) && !el.closest('[hidden]') && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
@@ -167,6 +168,8 @@ const TOURS = {
           : 'Tap Place here to set it down. Tap it again (it says Move it) to put it somewhere else.') },
       { target: '#altar-size', shape: 'box', title: 'Make it fit',
         text: 'Drag to make the relic bigger or smaller for your table or space, or pinch with two fingers. Reset brings back the normal size.' },
+      { target: () => centreBox(0.5, 0.05), title: 'Walk around it',
+        text: 'Once it’s placed, the altar stays where you set it, like a real object on the table or floor. To see its other sides, and the memories floating behind it, walk around it with your phone. Turning or tilting the phone on its own won’t spin it. (The Preview is different: there you drag to look around.)' },
       { target: () => centreBox(0.5, 0.02), title: 'Tips', list: PLACING_TIPS },
       { target: '#xr-exit', title: 'Done?', text: 'Tap here to leave the camera view.' },
       { target: '#help-button', title: 'Need this again?', text: 'Tap ? any time to see these tips again.' },

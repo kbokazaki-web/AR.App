@@ -1943,7 +1943,7 @@ function updateNearbyGuidance() {
     return setBanner(state.xr ? 'Point at a table or the floor' : 'Aim at a table or the floor in front of you',
       state.xr ? 'When the ring appears where you want it, tap to set the altar down.' : 'Then tap Place here.');
   }
-  setBanner(state.discussion.title, `${state.memories.length} ${state.memories.length === 1 ? 'memory' : 'memories'}. Tap the ${relicWord()} to read the topic.`);
+  setBanner(state.discussion.title, `${state.memories.length} ${state.memories.length === 1 ? 'memory' : 'memories'}. Tap the ${relicWord()} to read the topic. It stays put: walk around it to see every side.`);
 }
 
 /** Start screen and buttons for a discussion (view.html?d=..). Called on every refresh. */
